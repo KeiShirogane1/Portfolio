@@ -199,8 +199,14 @@
 }
 
 /* Narrow screens. */
-@media (max-width: 520px) {
+@media (max-width: 620px) {
   .eyeStage {
-    max-width: 340px;
+    max-width: 215px;
+  }
+}
+
+@media (max-width: 400px) {
+  .eyeStage {
+    max-width: 188px;
   }
 }

@@ -3,6 +3,7 @@ import { CONTRIBUTION_WINDOWS, CONTRIBUTION_META } from '../src/data/contributio
 
 export const SNAPSHOT_KEY = 'contributions:snapshot:v1'
 export const STATUS_KEY = 'contributions:status:v1'
+export const OFF_GITHUB_OVERRIDES_KEY = 'contributions:off-github-overrides:v1'
 export const SCHEMA_VERSION = 1
 export const TIMEZONE = 'Asia/Manila'
 export const GRAPHQL_URL = 'https://api.github.com/graphql'
@@ -261,8 +262,10 @@ export function buildContributionSnapshot({
 
   const activeDates = [...combinedCounts.entries()].filter(([, n]) => n > 0).map(([date]) => date)
   const allDates = activeDates.concat([...offGithub.keys()])
-  const windowStart = allDates.length ? allDates.slice().sort()[0] : today
-  const windowEnd = today
+  const sortedAll = allDates.slice().sort()
+  const windowStart = sortedAll.length ? sortedAll[0] : today
+  const maxDate = sortedAll.length ? sortedAll[sortedAll.length - 1] : today
+  const windowEnd = maxDate > today ? maxDate : today
 
   const dates = eachDay(windowStart, windowEnd)
   const entries = []
@@ -412,12 +415,90 @@ export function getBundledFallbackSnapshot() {
   }
 }
 
+export function mergeOffGithubNotes(baseNotes = MANUAL_OFF_GITHUB_NOTES, overrides = null) {
+  const removed = new Set(Array.isArray(overrides?.removed) ? overrides.removed : [])
+  const map = new Map()
+  for (const item of baseNotes || []) {
+    if (!item?.date || removed.has(item.date)) continue
+    map.set(item.date, item.note || 'Off-GitHub development activity')
+  }
+  const added = overrides?.added && typeof overrides.added === 'object' ? overrides.added : {}
+  for (const [date, note] of Object.entries(added)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || removed.has(date)) continue
+    map.set(date, String(note || 'Off-GitHub local coding & design activity').slice(0, 180))
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, note]) => ({ date, note }))
+}
+
+export function applyOverridesToSnapshot(snapshot, overrides) {
+  if (!snapshot || !Array.isArray(snapshot.windows) || !snapshot.windows[0]) return snapshot
+  const hasAdded = overrides?.added && Object.keys(overrides.added).length > 0
+  const hasRemoved = Array.isArray(overrides?.removed) && overrides.removed.length > 0
+  if (!hasAdded && !hasRemoved) return snapshot
+
+  const win = snapshot.windows[0]
+  const removed = new Set(Array.isArray(overrides?.removed) ? overrides.removed : [])
+  const added = overrides?.added && typeof overrides.added === 'object' ? overrides.added : {}
+
+  const byDate = new Map()
+  for (const entry of win.active || []) {
+    if (!entry?.date) continue
+    if (entry.offGithub && removed.has(entry.date)) continue
+    byDate.set(entry.date, { ...entry })
+  }
+
+  for (const [date, note] of Object.entries(added)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || removed.has(date)) continue
+    const existing = byDate.get(date)
+    if (existing && existing.count > 0) continue
+    byDate.set(date, {
+      date,
+      weekday: weekdayOf(date),
+      count: 0,
+      level: 0,
+      offGithub: true,
+      note: String(note || 'Off-GitHub local coding & design activity').slice(0, 180)
+    })
+  }
+
+  const active = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
+  const withWork = active.filter((e) => e.count > 0)
+  const offDays = active.filter((e) => e.offGithub)
+  const minDate = active.length ? active[0].date : win.windowStart
+  const maxDate = active.length ? active[active.length - 1].date : win.windowEnd
+  const windowStart = minDate < win.windowStart ? minDate : win.windowStart
+  const windowEnd = maxDate > win.windowEnd ? maxDate : win.windowEnd
+
+  const updatedWin = {
+    ...win,
+    windowStart,
+    windowEnd,
+    activeDays: withWork.length,
+    offGithubDays: offDays.length,
+    active
+  }
+
+  return {
+    ...snapshot,
+    combinedCalendar: active,
+    windows: [updatedWin]
+  }
+}
+
 /**
  * Read the public snapshot from KV, or return the bundled fallback.
  */
 export async function getPublicSnapshot(env) {
   const kv = env?.CONTRIBUTIONS_KV
+  let overrides = null
   if (kv && typeof kv.get === 'function') {
+    try {
+      overrides = await kv.get(OFF_GITHUB_OVERRIDES_KEY, { type: 'json' })
+    } catch {
+      overrides = null
+    }
     try {
       const stored = await kv.get(SNAPSHOT_KEY, { type: 'json' })
       if (
@@ -426,13 +507,73 @@ export async function getPublicSnapshot(env) {
         stored.windows[0]?.active?.length > 0 &&
         stored.windows[0].total > 0
       ) {
-        return { snapshot: stored, source: 'kv' }
+        return { snapshot: applyOverridesToSnapshot(stored, overrides), source: 'kv' }
       }
     } catch {
       // Fall through to bundled fallback.
     }
   }
-  return { snapshot: getBundledFallbackSnapshot(), source: 'bundled-fallback' }
+  return { snapshot: applyOverridesToSnapshot(getBundledFallbackSnapshot(), overrides), source: 'bundled-fallback' }
+}
+
+export async function mutateOffGithubActivity(env, { action, date, note }) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    const error = new Error('Date must be in YYYY-MM-DD format')
+    error.code = 'INVALID_DATE'
+    throw error
+  }
+  const year = Number(String(date).slice(0, 4))
+  if (!Number.isInteger(year) || year < 2023 || year > 2030) {
+    const error = new Error('Year must be between 2023 and 2030')
+    error.code = 'INVALID_YEAR'
+    throw error
+  }
+  if (action !== 'add' && action !== 'remove') {
+    const error = new Error('Action must be add or remove')
+    error.code = 'INVALID_ACTION'
+    throw error
+  }
+
+  const kv = env?.CONTRIBUTIONS_KV
+  let overrides = { added: {}, removed: [] }
+  if (kv && typeof kv.get === 'function') {
+    try {
+      const existing = await kv.get(OFF_GITHUB_OVERRIDES_KEY, { type: 'json' })
+      if (existing && typeof existing === 'object') {
+        overrides = {
+          added: existing.added && typeof existing.added === 'object' ? { ...existing.added } : {},
+          removed: Array.isArray(existing.removed) ? [...existing.removed] : []
+        }
+      }
+    } catch {
+      // Start from empty overrides
+    }
+  }
+
+  if (action === 'add') {
+    overrides.added[date] = String(note || 'Off-GitHub local coding & design activity').slice(0, 180)
+    overrides.removed = overrides.removed.filter((d) => d !== date)
+  } else {
+    delete overrides.added[date]
+    if (!overrides.removed.includes(date)) {
+      overrides.removed.push(date)
+    }
+  }
+
+  if (kv && typeof kv.put === 'function') {
+    await kv.put(OFF_GITHUB_OVERRIDES_KEY, JSON.stringify(overrides))
+  }
+
+  const { snapshot } = await getPublicSnapshot(env)
+  if (kv && typeof kv.put === 'function') {
+    try {
+      await kv.put(SNAPSHOT_KEY, JSON.stringify(snapshot))
+    } catch {
+      // Non-fatal if snapshot write skipped
+    }
+  }
+
+  return { ok: true, action, date, overrides, snapshot }
 }
 
 /**
@@ -445,6 +586,7 @@ export async function refreshContributions(env, { fetchImpl = globalThis.fetch, 
 
   let previousSnapshot = null
   let previousStatus = null
+  let overrides = null
   if (kv && typeof kv.get === 'function') {
     try {
       previousSnapshot = await kv.get(SNAPSHOT_KEY, { type: 'json' })
@@ -455,6 +597,11 @@ export async function refreshContributions(env, { fetchImpl = globalThis.fetch, 
       previousStatus = await kv.get(STATUS_KEY, { type: 'json' })
     } catch {
       previousStatus = null
+    }
+    try {
+      overrides = await kv.get(OFF_GITHUB_OVERRIDES_KEY, { type: 'json' })
+    } catch {
+      overrides = null
     }
   }
 
@@ -484,7 +631,7 @@ export async function refreshContributions(env, { fetchImpl = globalThis.fetch, 
 
     const snapshot = buildContributionSnapshot({
       accountResults,
-      offGithubNotes: MANUAL_OFF_GITHUB_NOTES,
+      offGithubNotes: mergeOffGithubNotes(MANUAL_OFF_GITHUB_NOTES, overrides),
       previousSnapshot,
       now
     })

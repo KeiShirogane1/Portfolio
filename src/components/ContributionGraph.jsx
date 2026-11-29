@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CONTRIBUTION_WINDOWS, CONTRIBUTION_META } from '../data/contributions-years.js'
 import { eyebrow } from '../data/sections.js'
+import { applyClientOverrides, readLocalOverrides } from './OffActivityModal.jsx'
 
 /**
  * "Code Contributions" — real GitHub activity from BOTH accounts Mark owns
@@ -205,8 +206,23 @@ export default function ContributionGraph() {
     if (holder) holder.removeAttribute('data-hover-row')
   }
 
-  const [activeWindow, setActiveWindow] = useState(CONTRIBUTION_WINDOWS[0])
+  const [activeWindow, setActiveWindow] = useState(() => {
+    const win = applyClientOverrides(CONTRIBUTION_WINDOWS[0], readLocalOverrides())
+    if (typeof window !== 'undefined') window.__portfolioActiveWindow = win
+    return win
+  })
   const [meta, setMeta] = useState(CONTRIBUTION_META)
+
+  useEffect(() => {
+    const onUpdated = (event) => {
+      if (event.detail?.window) {
+        window.__portfolioActiveWindow = event.detail.window
+        setActiveWindow(event.detail.window)
+      }
+    }
+    window.addEventListener('portfolio:contributions-updated', onUpdated)
+    return () => window.removeEventListener('portfolio:contributions-updated', onUpdated)
+  }, [])
 
   /* Hydrate from Cloudflare KV (/api/contributions) with a short session cache
      and silent fallback to the bundled snapshot when running Vite-only dev or
@@ -216,7 +232,9 @@ export default function ContributionGraph() {
 
     const applySnapshot = (data) => {
       if (cancelled || !isValidSnapshot(data)) return
-      setActiveWindow(data.windows[0])
+      const mergedWin = applyClientOverrides(data.windows[0], readLocalOverrides())
+      window.__portfolioActiveWindow = mergedWin
+      setActiveWindow(mergedWin)
       if (data.meta) {
         setMeta((prev) => ({ ...prev, ...data.meta }))
       } else if (data.lastSuccessfulRefresh || data.refreshedAt) {

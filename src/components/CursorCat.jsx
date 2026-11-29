@@ -3,7 +3,6 @@ import { useEffect, useRef } from 'react'
 const SPEED_PER_60HZ_FRAME = 3.75
 const REACH_THRESHOLD = 10
 const FRAME_INTERVAL_MS = 90
-const SPRITE_SCALE = 1.25
 
 const SPRITE_DATA = {
   Left: { size: [32, 28], frames: [[129, 64], [128, 99]] },
@@ -29,7 +28,7 @@ function directionFromAngle(angleDeg) {
 
 /**
  * GPU-composited pixel-art cursor pet (based on DixitRam/Cursor-Pet) that
- * chases the pointer using translate3d without triggering layout/paint per frame.
+ * chases both mouse hover/movement on desktop and finger taps/drags on phones.
  */
 export default function CursorCat() {
   const catRef = useRef(null)
@@ -38,16 +37,16 @@ export default function CursorCat() {
     const el = catRef.current
     if (!el) return undefined
 
-    const coarsePointer = window.matchMedia('(pointer: coarse)')
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (coarsePointer.matches || reducedMotion.matches) return undefined
+    if (reducedMotion.matches) return undefined
 
     let active = true
-    let hasMoved = false
-    let mouseX = window.innerWidth / 2
-    let mouseY = window.innerHeight / 2
-    let catX = mouseX
-    let catY = mouseY
+    const initX = Math.round(window.innerWidth * 0.72)
+    const initY = Math.round(window.innerHeight * 0.22)
+    let mouseX = initX
+    let mouseY = initY
+    let catX = initX
+    let catY = initY
     let direction = 'Right'
     let frameIndex = 0
     let lastFrameTime = 0
@@ -62,21 +61,43 @@ export default function CursorCat() {
     let lastH = 32
     let lastX = Number.NaN
     let lastY = Number.NaN
+    let lastScale = Number.NaN
     let animFrame = 0
 
+    el.style.opacity = '1'
+
+    const setTarget = (clientX, clientY) => {
+      if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return
+      mouseX = clientX
+      mouseY = clientY
+    }
+
     const onMouseMove = (event) => {
-      mouseX = event.clientX
-      mouseY = event.clientY
-      if (!hasMoved) {
-        hasMoved = true
-        el.style.opacity = '1'
+      setTarget(event.clientX, event.clientY)
+    }
+
+    const onPointer = (event) => {
+      setTarget(event.clientX, event.clientY)
+    }
+
+    const onTouch = (event) => {
+      const touch = event.touches?.[0] || event.changedTouches?.[0]
+      if (touch) {
+        setTarget(touch.clientX, touch.clientY)
       }
     }
 
     window.addEventListener('mousemove', onMouseMove, { passive: true })
+    window.addEventListener('pointerdown', onPointer, { passive: true })
+    window.addEventListener('pointermove', onPointer, { passive: true })
+    window.addEventListener('touchstart', onTouch, { passive: true })
+    window.addEventListener('touchmove', onTouch, { passive: true })
+    window.addEventListener('click', onMouseMove, { passive: true })
 
     const update = (timestamp) => {
       if (!active) return
+
+      const spriteScale = window.innerWidth <= 620 ? 1.05 : 1.25
 
       const dtScale = lastTickTime
         ? Math.min(2.5, Math.max(0.25, (timestamp - lastTickTime) / (1000 / 60)))
@@ -149,12 +170,13 @@ export default function CursorCat() {
         }
       }
 
-      const x = Math.round((catX - (renderWidth * SPRITE_SCALE) / 2) * 100) / 100
-      const y = Math.round((catY - (renderHeight * SPRITE_SCALE) / 2) * 100) / 100
-      if (x !== lastX || y !== lastY) {
+      const x = Math.round((catX - (renderWidth * spriteScale) / 2) * 100) / 100
+      const y = Math.round((catY - (renderHeight * spriteScale) / 2) * 100) / 100
+      if (x !== lastX || y !== lastY || spriteScale !== lastScale) {
         lastX = x
         lastY = y
-        el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${SPRITE_SCALE})`
+        lastScale = spriteScale
+        el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${spriteScale})`
       }
 
       animFrame = window.requestAnimationFrame(update)
@@ -165,6 +187,11 @@ export default function CursorCat() {
     return () => {
       active = false
       window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('pointermove', onPointer)
+      window.removeEventListener('touchstart', onTouch)
+      window.removeEventListener('touchmove', onTouch)
+      window.removeEventListener('click', onMouseMove)
       if (animFrame) window.cancelAnimationFrame(animFrame)
     }
   }, [])
@@ -182,7 +209,7 @@ export default function CursorCat() {
         height: '32px',
         zIndex: 9999,
         pointerEvents: 'none',
-        opacity: 0,
+        opacity: 1,
         transition: 'opacity 180ms ease-out',
         willChange: 'transform',
         contain: 'layout style paint',
@@ -191,7 +218,7 @@ export default function CursorCat() {
         backgroundRepeat: 'no-repeat',
         backgroundSize: '256px 128px',
         backgroundPosition: '-96px -96px',
-        transform: `translate3d(0px, 0px, 0) scale(${SPRITE_SCALE})`,
+        transform: 'translate3d(0px, 0px, 0) scale(1.25)',
         transformOrigin: 'top left',
         imageRendering: 'pixelated'
       }}

@@ -339,3 +339,289 @@
     animation: none;
   }
 }
+
+/* ============================================================
+   Off-GitHub Activity Popup Calendar Editor (+ button above Share)
+   ============================================================ */
+
+.ide__activityBtn--plus {
+  opacity: 0.72;
+}
+
+.ide__activityBtn--plus:hover,
+.ide__activityBtn--plus:focus-visible {
+  opacity: 1;
+  color: #b48f56;
+}
+
+.offCal {
+  width: min(760px, 100%);
+}
+
+.offCal__body {
+  display: grid;
+  grid-template-columns: 1.15fr 0.95fr;
+  gap: 1.4rem;
+  padding: 1.35rem 1.6rem 1.6rem;
+}
+
+.offCal__calendarPane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.offCal__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.offCal__years {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.offCal__yearBtn {
+  padding: 0.32rem 0.58rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: rgba(8, 11, 18, 0.65);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  cursor: pointer;
+}
+
+.offCal__yearBtn.is-active {
+  border-color: #98743d;
+  background: rgba(152, 116, 61, 0.25);
+  color: var(--white);
+}
+
+.offCal__monthNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.offCal__navBtn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: rgba(8, 11, 18, 0.65);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.offCal__monthSelect {
+  height: 28px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: rgba(8, 11, 18, 0.9);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.offCal__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.3rem;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.offCal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.32rem;
+}
+
+.offCal__cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 1px solid rgba(146, 155, 173, 0.16);
+  border-radius: 5px;
+  background: rgba(27, 34, 51, 0.55);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.offCal__cell.is-pad {
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}
+
+.offCal__cell.has-github {
+  border-color: rgba(122, 92, 224, 0.55);
+  background: rgba(74, 111, 212, 0.28);
+}
+
+.offCal__cell.is-off-github {
+  border-color: rgba(152, 116, 61, 0.85);
+  background: rgba(152, 116, 61, 0.44);
+  color: #fff6e5;
+}
+
+.offCal__cell.is-selected {
+  outline: 2px solid #d4a85f;
+  outline-offset: 1px;
+  transform: scale(1.04);
+}
+
+.offCal__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  margin-top: 2px;
+  background: transparent;
+}
+
+.offCal__cell.has-github .offCal__dot {
+  background: #9b70ff;
+}
+
+.offCal__cell.is-off-github .offCal__dot {
+  background: #d4a85f;
+}
+
+.offCal__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  padding-top: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: var(--muted);
+}
+
+.offCal__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.offCal__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.offCal__swatch--off {
+  background: rgba(152, 116, 61, 0.55);
+  border: 1px solid #98743d;
+}
+
+.offCal__swatch--gh {
+  background: rgba(122, 92, 224, 0.55);
+  border: 1px solid #9b70ff;
+}
+
+.offCal__swatch--empty {
+  background: rgba(27, 34, 51, 0.8);
+  border: 1px solid rgba(146, 155, 173, 0.28);
+}
+
+.offCal__controlsPane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.offCal__selectedBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: rgba(8, 11, 18, 0.65);
+}
+
+.offCal__selectedLabel {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.offCal__selectedDate {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--white);
+}
+
+.offCal__selectedBadge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.offCal__selectedBadge.is-off {
+  color: #d4a85f;
+}
+
+.offCal__selectedBadge.is-gh {
+  color: #9b70ff;
+}
+
+.offCal__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.offCal__undoBtn,
+.offCal__undoLastBtn {
+  border-color: rgba(152, 116, 61, 0.75);
+  color: #e2be82;
+}
+
+.offCal__undoBtn:hover:not(:disabled),
+.offCal__undoLastBtn:hover:not(:disabled) {
+  border-color: #d4a85f;
+  background: rgba(152, 116, 61, 0.22);
+}
+
+.offCal__status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  line-height: 1.45;
+}
+
+.offCal__status.is-ok {
+  color: #8ee5a1;
+}
+
+.offCal__status.is-error {
+  color: #ff8b8b;
+}
+
+@media (max-width: 680px) {
+  .offCal__body {
+    grid-template-columns: 1fr;
+    padding: 1.1rem 1.2rem 1.3rem;
+  }
+}

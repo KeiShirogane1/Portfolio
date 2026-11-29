@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { profile } from '../data/profile.js'
 import { sections } from '../data/sections.js'
+import OffActivityModal from './OffActivityModal.jsx'
 import ShareSheet from './ShareSheet.jsx'
 
 /**
@@ -127,6 +128,7 @@ function ActivityIcon({ name }) {
 export default function IDEShell({ activeSection, progressBar, children }) {
   const [explorerOpen, setExplorerOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [offActivityOpen, setOffActivityOpen] = useState(false)
   const [treeOpen, setTreeOpen] = useState({ src: true, pages: true })
   const [lineCount, setLineCount] = useState(DEFAULT_LINE_COUNT)
   const viewportRef = useRef(null)
@@ -245,6 +247,22 @@ export default function IDEShell({ activeSection, progressBar, children }) {
         <span className="ide__activitySpacer" />
         <button
           type="button"
+          className="ide__activityBtn ide__activityBtn--plus"
+          aria-label="Edit Off-GitHub Activity"
+          title="Edit Off-GitHub Activity (+)"
+          onClick={() => setOffActivityOpen(true)}
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+            <path
+              d="M8 3.2v9.6M3.2 8h9.6"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
           className="ide__activityBtn"
           aria-label="Share this portfolio"
           title="Share this portfolio"
@@ -349,6 +367,49 @@ export default function IDEShell({ activeSection, progressBar, children }) {
         </div>
 
         <div className="ide__explorerFoot">
+          <div className="ide__footActions">
+            <button
+              type="button"
+              className="ide__sideBtn ide__sideBtn--action"
+              aria-label="Edit Off-GitHub Activity"
+              title="Edit Off-GitHub Activity (+)"
+              onClick={() => {
+                setExplorerOpen(false)
+                setOffActivityOpen(true)
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+                <path
+                  d="M8 3.2v9.6M3.2 8h9.6"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              + Off-GitHub
+            </button>
+            <button
+              type="button"
+              className="ide__sideBtn ide__sideBtn--action"
+              aria-label="Share this portfolio"
+              title="Share this portfolio"
+              onClick={() => {
+                setExplorerOpen(false)
+                setShareOpen(true)
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+                <path
+                  d="M11.6 5.4a1.9 1.9 0 1 0-1.8-2.5L6.2 4.7a1.9 1.9 0 1 0 0 2.6l3.6 1.8a1.9 1.9 0 1 0 .8-1.2L7 6.1"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              Share
+            </button>
+          </div>
           <a className="ide__sideBtn" href={profile.resumeHref} download>
             <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
               <path
@@ -400,6 +461,41 @@ export default function IDEShell({ activeSection, progressBar, children }) {
             </span>
           </div>
           <div className="ide__tabFade" aria-hidden="true" />
+          <div className="ide__tabsQuick">
+            <button
+              type="button"
+              className="ide__tabsQuickBtn"
+              aria-label="Edit Off-GitHub Activity"
+              title="Edit Off-GitHub Activity (+)"
+              onClick={() => setOffActivityOpen(true)}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+                <path
+                  d="M8 3.2v9.6M3.2 8h9.6"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="ide__tabsQuickBtn"
+              aria-label="Share this portfolio"
+              title="Share this portfolio"
+              onClick={() => setShareOpen(true)}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+                <path
+                  d="M11.6 5.4a1.9 1.9 0 1 0-1.8-2.5L6.2 4.7a1.9 1.9 0 1 0 0 2.6l3.6 1.8a1.9 1.9 0 1 0 .8-1.2L7 6.1"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* Scroll hairline, inside the editor column so it never reaches the
@@ -478,6 +574,7 @@ export default function IDEShell({ activeSection, progressBar, children }) {
         </div>
       </div>
 
+      <OffActivityModal open={offActivityOpen} onClose={() => setOffActivityOpen(false)} />
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   )

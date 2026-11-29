@@ -270,6 +270,51 @@
   gap: 0.35rem;
 }
 
+.ide__footActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.ide__sideBtn--action {
+  justify-content: center;
+  cursor: pointer;
+  background: rgba(152, 116, 61, 0.16);
+  border-color: rgba(152, 116, 61, 0.45);
+}
+
+.ide__sideBtn--action:hover {
+  background: rgba(152, 116, 61, 0.28);
+  border-color: rgba(212, 168, 95, 0.72);
+}
+
+.ide__tabsQuick {
+  display: none;
+  align-items: center;
+  gap: 0.28rem;
+  margin-left: auto;
+  padding-right: 0.45rem;
+  z-index: 2;
+}
+
+.ide__tabsQuickBtn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--id-line-2);
+  border-radius: var(--r-xs);
+  background: rgba(16, 22, 36, 0.85);
+  color: var(--id-muted);
+  cursor: pointer;
+}
+
+.ide__tabsQuickBtn:hover,
+.ide__tabsQuickBtn:focus-visible {
+  color: var(--id-text);
+  border-color: rgba(84, 140, 255, 0.55);
+}
+
 .ide__sideBtn {
   display: flex;
   align-items: center;
@@ -650,6 +695,24 @@
      without hunting for the status button. */
   .ide__tabsToggle {
     display: grid;
+  }
+
+  .ide__tabsQuick {
+    display: inline-flex;
+  }
+
+  .ide__explorer {
+    width: min(252px, 80vw);
+  }
+
+  .ide__file {
+    padding: 0.34rem 0.65rem 0.34rem 1.75rem;
+    font-size: 0.73rem;
+  }
+
+  .ide__sideBtn {
+    padding: 0.44rem 0.58rem;
+    font-size: 0.66rem;
   }
 
   .ide__tabName {

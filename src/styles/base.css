@@ -361,11 +361,42 @@ ol {
   transform: none;
 }
 
-/* ---------- Phones: buttons go full width so nothing is clipped ---------- */
+/* ---------- Phones: compact buttons and scaled section typography ---------- */
 
 @media (max-width: 620px) {
+  body {
+    font-size: 0.85rem;
+    line-height: 1.55;
+  }
+
+  .eyebrow {
+    font-size: 0.58rem;
+    letter-spacing: 0.18em;
+    gap: 0.45rem;
+  }
+
+  .eyebrow::before {
+    width: 18px;
+  }
+
+  .sectionHead {
+    gap: 0.7rem;
+    margin-bottom: 1.6rem;
+  }
+
+  .sectionHead h2 {
+    font-size: clamp(1.32rem, 5.5vw, 1.7rem);
+  }
+
+  .sectionHead p {
+    font-size: 0.84rem;
+  }
+
   .btn {
-    --btn-h: 2.85rem;
-    width: 100%;
+    --btn-h: 2.2rem;
+    width: auto;
+    padding: 0 0.9rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.11em;
   }
 }

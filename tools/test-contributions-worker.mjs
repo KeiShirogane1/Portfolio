@@ -132,7 +132,7 @@ test('refreshContributions fetches both accounts, merges daily counts, preserves
   assert.equal(win.total, 24)
   assert.equal(win.accounts.find((a) => a.login === 'KeiShirogane1').total, 19)
   assert.equal(win.accounts.find((a) => a.login === 'TheNFCGuy').total, 5)
-  assert.equal(win.offGithubDays, 13)
+  assert.equal(win.offGithubDays, 15)
 
   const nov22 = win.active.find((d) => d.date === '2026-11-22')
   assert.equal(nov22.count, 8)
@@ -332,4 +332,52 @@ test('POST /api/contributions/refresh is 404 when unset, 401 on invalid auth, an
   } finally {
     globalThis.fetch = origFetch
   }
+})
+
+test('POST /api/contributions/off-github requires 6-digit security code and supports add + undo', async () => {
+  const kv = createMemoryKV()
+  const env = { CONTRIBUTIONS_KV: kv }
+
+  const badCodeRes = await worker.fetch(
+    new Request('https://example.com/api/contributions/off-github', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '000000', action: 'add', date: '2026-11-29' })
+    }),
+    env
+  )
+  assert.equal(badCodeRes.status, 403)
+
+  const addRes = await worker.fetch(
+    new Request('https://example.com/api/contributions/off-github', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        code: '264356',
+        action: 'add',
+        date: '2026-11-29',
+        note: 'Added via popup calendar'
+      })
+    }),
+    env
+  )
+  assert.equal(addRes.status, 200)
+  const addJson = await addRes.json()
+  assert.equal(addJson.ok, true)
+  const addedEntry = addJson.snapshot.windows[0].active.find((d) => d.date === '2026-11-29')
+  assert.equal(addedEntry?.offGithub, true)
+
+  const undoRes = await worker.fetch(
+    new Request('https://example.com/api/contributions/off-github', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '264356', action: 'remove', date: '2026-11-29' })
+    }),
+    env
+  )
+  assert.equal(undoRes.status, 200)
+  const undoJson = await undoRes.json()
+  assert.equal(undoJson.ok, true)
+  const removedEntry = undoJson.snapshot.windows[0].active.find((d) => d.date === '2026-11-29')
+  assert.equal(removedEntry, undefined)
 })

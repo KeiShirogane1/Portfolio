@@ -1,8 +1,16 @@
 import {
   STATUS_KEY,
   getPublicSnapshot,
+  mutateOffGithubActivity,
   refreshContributions
 } from './contributions.mjs'
+
+const OFF_GITHUB_CODE_SHA256 = '4a78d2105f3db807fd6d46c8ac3b95115af74bee1e656886de2301455149acc6'
+
+async function sha256Hex(value) {
+  const bytes = await sha256Bytes(value)
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -67,6 +75,38 @@ export default {
       return jsonResponse(status, 200, {
         'cache-control': 'no-store'
       })
+    }
+
+    if (url.pathname === '/api/contributions/off-github' && request.method === 'POST') {
+      let payload
+      try {
+        payload = await request.json()
+      } catch {
+        return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, { 'cache-control': 'no-store' })
+      }
+      const code = String(payload?.code || '').trim()
+      const digest = await sha256Hex(code)
+      if (digest !== OFF_GITHUB_CODE_SHA256) {
+        return jsonResponse(
+          { ok: false, error: 'Invalid 6-digit security code.' },
+          403,
+          { 'cache-control': 'no-store' }
+        )
+      }
+      try {
+        const result = await mutateOffGithubActivity(env, {
+          action: payload?.action,
+          date: payload?.date,
+          note: payload?.note
+        })
+        return jsonResponse(result, 200, { 'cache-control': 'no-store' })
+      } catch (err) {
+        return jsonResponse(
+          { ok: false, error: String(err?.message || 'Failed to update Off-GitHub activity') },
+          400,
+          { 'cache-control': 'no-store' }
+        )
+      }
     }
 
     if (url.pathname === '/api/contributions/refresh' && request.method === 'POST') {
