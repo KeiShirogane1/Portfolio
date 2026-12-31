@@ -13,10 +13,21 @@ export default class ErrorBoundary extends Component {
     console.error('[portfolio] render error:', error, info?.componentStack)
   }
 
+  reset = () => {
+    this.setState({ error: null })
+  }
+
   render() {
     const { error } = this.state
+    const { fallback, children } = this.props
 
     if (error) {
+      if (typeof fallback === 'function') {
+        return fallback(error, this.reset)
+      }
+      if (fallback !== undefined && fallback !== null) {
+        return fallback
+      }
       return (
         <div style={{
           padding: '2rem',
@@ -43,6 +54,6 @@ export default class ErrorBoundary extends Component {
       )
     }
 
-    return this.props.children
+    return children
   }
 }

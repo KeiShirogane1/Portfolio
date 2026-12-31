@@ -125,7 +125,7 @@ function ActivityIcon({ name }) {
   )
 }
 
-export default function IDEShell({ activeSection, progressBar, children }) {
+export default function IDEShell({ activeSection, progressBar, onSwitchToIsland, children }) {
   const [explorerOpen, setExplorerOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [offActivityOpen, setOffActivityOpen] = useState(false)
@@ -436,7 +436,7 @@ export default function IDEShell({ activeSection, progressBar, children }) {
 
       {/* ---------- Editor ---------- */}
       <div className="ide__editor">
-        <div className="ide__tabs" role="tablist" aria-label="Open pages">
+        <div className="ide__tabs">
           <button
             type="button"
             className="ide__tabsToggle"
@@ -453,14 +453,37 @@ export default function IDEShell({ activeSection, progressBar, children }) {
               />
             </svg>
           </button>
-          <div className="ide__tab" data-active="true">
-            <FileIcon kind={activeFile.kind} />
-            <span className="ide__tabName">{activeFile.name}</span>
-            <span className="ide__tabMark" aria-hidden="true">
-              ✕
-            </span>
+          <div className="ide__tabList" role="tablist" aria-label="Open pages">
+            <div className="ide__tab" role="tab" aria-selected="true" data-active="true">
+              <FileIcon kind={activeFile.kind} />
+              <span className="ide__tabName">{activeFile.name}</span>
+              <span className="ide__tabMark" aria-hidden="true">
+                ✕
+              </span>
+            </div>
           </div>
           <div className="ide__tabFade" aria-hidden="true" />
+          {onSwitchToIsland && (
+            <button
+              type="button"
+              className="ide__islandBtn"
+              onClick={onSwitchToIsland}
+              aria-label="Switch to Ramen Shop 3D view"
+              title="Switch to Ramen Shop 3D view"
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+                <path
+                  d="M8 2.1 13.2 5v6L8 13.9 2.8 11V5L8 2.1z M2.8 5 8 7.9 13.2 5 M8 7.9v6"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="ide__islandBtnText">Ramen Shop</span>
+              <span className="ide__islandBtnShort" aria-hidden="true">3D</span>
+            </button>
+          )}
           <div className="ide__tabsQuick">
             <button
               type="button"

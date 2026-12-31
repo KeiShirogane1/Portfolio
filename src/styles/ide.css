@@ -290,11 +290,42 @@
 
 .ide__tabsQuick {
   display: none;
+  flex: none;
   align-items: center;
   gap: 0.28rem;
-  margin-left: auto;
   padding-right: 0.45rem;
   z-index: 2;
+}
+
+.ide__islandBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  align-self: center;
+  margin-right: 0.55rem;
+  height: 26px;
+  padding-inline: 0.6rem;
+  border: 1px solid rgba(84, 140, 255, 0.38);
+  border-radius: var(--r-xs);
+  background: rgba(84, 140, 255, 0.14);
+  color: var(--id-text);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.ide__islandBtn:hover,
+.ide__islandBtn:focus-visible {
+  background: rgba(84, 140, 255, 0.24);
+  border-color: rgba(84, 140, 255, 0.65);
+}
+
+.ide__islandBtnShort {
+  display: none;
 }
 
 .ide__tabsQuickBtn {
@@ -365,10 +396,18 @@
   overflow: hidden;
 }
 
+.ide__tabList {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .ide__tab {
   display: flex;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
   padding-inline: 0.85rem 0.7rem;
   color: var(--id-text);
   background: var(--id-editor);
@@ -716,7 +755,11 @@
   }
 
   .ide__tabName {
-    max-width: 52vw;
+    max-width: 42vw;
+  }
+
+  .ide__islandBtn {
+    margin-right: 0.35rem;
   }
 
   .ide__crumbs {
@@ -725,6 +768,36 @@
 
   .ide__viewport .section {
     padding-block: 2.25rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .ide__islandBtn {
+    padding-inline: 0.42rem;
+    margin-right: 0.3rem;
+    gap: 0.25rem;
+    font-size: 0.68rem;
+  }
+
+  .ide__islandBtnText {
+    display: none;
+  }
+
+  .ide__islandBtnShort {
+    display: inline;
+  }
+
+  .ide__tab {
+    padding-inline: 0.55rem 0.45rem;
+    gap: 0.35rem;
+  }
+
+  .ide__tabName {
+    max-width: 38vw;
+  }
+
+  .ide__tabMark {
+    margin-left: 0.2rem;
   }
 }
 

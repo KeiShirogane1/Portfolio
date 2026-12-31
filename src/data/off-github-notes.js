@@ -85,6 +85,14 @@ export const MANUAL_OFF_GITHUB_NOTES = [
   {
     date: '2026-11-26',
     note: 'Local TimeCapsule guest-camera filter grid & UI design work (35 files updated)'
+  },
+  {
+    date: '2026-12-01',
+    note: '2 TimeCapsule commits (cinematic live gallery & connectivity fixes)'
+  },
+  {
+    date: '2026-12-02',
+    note: '2 TimeCapsule commits (3-ring orbit gallery, edge caching & launch polish)'
   }
 ]
 
