@@ -535,7 +535,7 @@ export const MENU_COURSES = [
     num: '05',
     title: '05. Order / Contact',
     jp: 'ご注文・連絡',
-    note: 'Open a seat at the counter · Switch to IDE Mode for full specs',
+    note: 'Open a seat at the counter · Direct email, GitHub & Resume PDF',
   },
 ]
 

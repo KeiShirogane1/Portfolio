@@ -28,27 +28,53 @@ This portfolio's interactive 3D Ramen Book Nook scene uses a combination of open
 
 ## Audio & Music Credits
 
-All background piano tracks and kitchen/companion sound effects in `public/audio/` are sourced from genuinely licensed **CC0 1.0 Universal** or **Public Domain** recordings, trimmed and loudness-normalized with FFmpeg.
+All background piano tracks and kitchen/companion sound effects in `public/audio/` are original compositions or genuinely licensed **CC0 1.0 Universal** / **Public Domain** recordings, trimmed and loudness-normalized with FFmpeg (`loudnorm=I=-16:TP=-1.5:LRA=11`).
 
 ### Background Piano Music (`public/audio/music/`)
 
-- **`public/audio/music/track-1-kataware-piano.mp3`** — *"Emotional Piano Loop"*
-  - **Creator:** `extenz`
-  - **Source:** [OpenGameArt.org — Emotional piano loop](https://opengameart.org/content/emotional-piano-loop)
-  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-  - **Modifications:** Stripped metadata, loudness-normalized (`-16 LUFS`), subtle loop boundary fades applied, encoded to 128 kbps 44.1 kHz stereo MP3.
+Original slow felt-piano and airy warm pad ambient compositions created specifically for **Shirogane Ramen** (60–68 BPM, sparse nostalgic voicings, zero copyrighted third-party audio).
 
-- **`public/audio/music/track-2-midnight-noren-piano.mp3`** — *"Calm Piano 1 (Vaporware)"*
-  - **Creator:** `cynicmusic` (The Cynic Project)
-  - **Source:** [OpenGameArt.org — Calm Piano 1 (Vaporware)](https://opengameart.org/content/calm-piano-1-vaporware)
+- **`public/audio/music/track-1-still-noren.mp3`** — *"Still Noren" (`静かな暖簾`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
   - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-  - **Modifications:** Trimmed leading silence (`1.72s–79.72s`), loudness-normalized (`-16 LUFS`), smooth fade-in/out applied, encoded to 128 kbps 44.1 kHz stereo MP3.
+  - **Character:** 60 BPM · Cmaj7–Fmaj7–Am9–G6 · Calm, nostalgic felt-piano motif with warm low-passed pad
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
 
-- **`public/audio/music/track-3-sakura-rain-piano.mp3`** — *"JRPG Piano"*
-  - **Creator:** `Joth`
-  - **Source:** [OpenGameArt.org — JRPG Piano](https://opengameart.org/content/jrpg-piano)
+- **`public/audio/music/track-2-midnight-lanterns.mp3`** — *"Midnight Lanterns" (`深夜の提灯`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
   - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-  - **Modifications:** Stripped metadata, loudness-normalized (`-16 LUFS`), subtle loop boundary fades applied, encoded to 128 kbps 44.1 kHz stereo MP3.
+  - **Character:** 64 BPM · D Dorian / G13sus4 · Contemplative late-night voicings and spacious pauses
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
+
+- **`public/audio/music/track-3-rain-on-hinoki.mp3`** — *"Rain on Hinoki" (`檜の雨音`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Character:** 58 BPM · Fmaj7–C/E–Dm9–Bbmaj7 · Gentle breathing broken chords for rainy nights
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
+
+- **`public/audio/music/track-4-warm-broth-dawn.mp3`** — *"Warm Broth Dawn" (`朝湯気の記憶`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Character:** 68 BPM · Gmaj7–Em9–Cmaj7–D6 · Warm, hopeful morning lullaby
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
+
+- **`public/audio/music/track-5-paper-moonlight.mp3`** — *"Paper Moonlight" (`障子の月影`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Character:** 62 BPM · Ebmaj7–Cm9–Abmaj7–Bb6 · Floating sustained felt chords and soft reverb tail
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
+
+- **`public/audio/music/track-6-last-train-home.mp3`** — *"Last Train Home" (`終電のあと`)*
+  - **Composer / Origin:** Original composition for Shirogane Ramen (`Shirogane Original`)
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Character:** 65 BPM · Amaj9–F#m9–Dmaj7–E6 · Tender, bittersweet closing theme
+  - **Processing:** Smooth 0.9s head / 2.0s tail fades, loudness-normalized (`loudnorm=I=-16:TP=-1.5:LRA=11`), 44.1 kHz 160 kbps stereo MP3, metadata stripped.
+
+#### Swapping in Custom Local `.mp3` Tracks
+
+To replace or add tracks in the Counter Radio playlist:
+1. Place your stereo `.mp3` files (recommended: 44.1 kHz, 128–160 kbps, normalized to `-16 LUFS` with `ffmpeg -af "loudnorm=I=-16:TP=-1.5:LRA=11"`) inside `public/audio/music/`.
+2. Update the `RADIO_TRACKS` array in `src/ramen/ramenAudio.js` with each track's `id`, `title`, `jpTitle`, `artist`, `license`, and `src` (`/audio/music/<filename>.mp3`). Both the non-repeating shuffle player and the 3D Counter Radio tuning needle scale automatically to `RADIO_TRACKS.length`.
 
 ### Kitchen, Ambience & Companion SFX (`public/audio/sfx/`)
 

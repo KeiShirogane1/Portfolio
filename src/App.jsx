@@ -1,31 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import IDEShell from './components/IDEShell.jsx'
-import Hero from './components/Hero.jsx'
-import About from './components/About.jsx'
-import ContributionGraph from './components/ContributionGraph.jsx'
-import Skills from './components/Skills.jsx'
-import Projects from './components/Projects.jsx'
-import SystemFlow from './components/SystemFlow.jsx'
-import Experience from './components/Experience.jsx'
-import Education from './components/Education.jsx'
-import AIExperiments from './components/AIExperiments.jsx'
-import Certifications from './components/Certifications.jsx'
-import Contact from './components/Contact.jsx'
-import BootScreen from './components/BootScreen.jsx'
-import CursorCat from './components/CursorCat.jsx'
+/* Active portfolio entry: Shirogane Ramen Book Nook 3D experience.
+   Legacy IDE portfolio is archived in src/legacy/OldIdePortfolio.jsx (not bundled). */
+import { Suspense, lazy, useEffect } from 'react'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import { sections } from './data/sections.js'
 
 const RamenExperience = lazy(() => import('./ramen/RamenExperience.jsx'))
 
-function resolveMode(pathname = '/') {
-  if (pathname === '/ide' || pathname.startsWith('/ide/')) {
-    return 'ide'
-  }
-  return 'ramen'
-}
-
-function RamenChunkLoader({ onSkipToIde }) {
+function RamenChunkLoader() {
   return (
     <div
       role="status"
@@ -128,7 +108,7 @@ function RamenChunkLoader({ onSkipToIde }) {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
             <span
               style={{
                 fontFamily: 'var(--font-mono, ui-monospace, monospace)',
@@ -138,24 +118,6 @@ function RamenChunkLoader({ onSkipToIde }) {
             >
               Preparing 3D scene module...
             </span>
-            <button
-              type="button"
-              onClick={onSkipToIde}
-              style={{
-                padding: '0.36rem 0.72rem',
-                borderRadius: '9999px',
-                border: '1px solid rgba(229, 176, 96, 0.45)',
-                background: 'rgba(42, 25, 18, 0.85)',
-                color: '#f5efe4',
-                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
-                fontSize: '0.66rem',
-                fontWeight: 600,
-                letterSpacing: '0.03em',
-                cursor: 'pointer'
-              }}
-            >
-              Skip to IDE
-            </button>
           </div>
         </div>
       </div>
@@ -164,209 +126,79 @@ function RamenChunkLoader({ onSkipToIde }) {
 }
 
 export default function App() {
-  const [mode, setMode] = useState(() => resolveMode(window.location.pathname))
-  const [ready, setReady] = useState(() => resolveMode(window.location.pathname) !== 'ide')
-  const [activeSection, setActiveSection] = useState('home')
-  const progressBarRef = useRef(null)
-
-  const navigateTo = useCallback((targetMode, { hash = '', skipBoot = false } = {}) => {
-    const cleanHash = hash ? `#${hash.replace(/^#/, '')}` : ''
-    const targetUrl = targetMode === 'ide' ? `/ide${cleanHash}` : '/'
-    if (`${window.location.pathname}${window.location.hash}` !== targetUrl) {
-      window.history.pushState(null, '', targetUrl)
+  useEffect(() => {
+    if (window.location.pathname === '/ide' || window.location.pathname.startsWith('/ide/')) {
+      window.history.replaceState(null, '', '/')
     }
-    if (targetMode === 'ide' && skipBoot) {
-      setReady(true)
-    }
-    setMode(targetMode)
   }, [])
 
-  useEffect(() => {
-    const onPopState = () => {
-      const nextMode = resolveMode(window.location.pathname)
-      setMode(nextMode)
-      if (nextMode === 'ide' && ready) {
-        const hashId = window.location.hash.replace(/^#/, '')
-        if (hashId) {
-          window.requestAnimationFrame(() => {
-            document.getElementById(hashId)?.scrollIntoView({ behavior: 'auto', block: 'start' })
-          })
-        }
-      }
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [ready])
-
-  /* Track the current section for the explorer, plus scroll progress.
-     Both observe the editor pane, because that is what scrolls now — the
-     window itself never moves. */
-  useEffect(() => {
-    /* The editor pane only exists once we are in IDE mode and the boot screen is gone. */
-    if (mode !== 'ide' || !ready) return
-
-    const hashId = window.location.hash.replace(/^#/, '')
-    let hashFrame = 0
-    if (hashId) {
-      hashFrame = window.requestAnimationFrame(() => {
-        document.getElementById(hashId)?.scrollIntoView({ behavior: 'auto', block: 'start' })
-      })
-    }
-
-    const pane = document.querySelector('.ide__viewport')
-    const sectionEls = sections
-      .map((link) => document.getElementById(link.id))
-      .filter(Boolean)
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
-        if (visible) setActiveSection(visible.target.id)
-      },
-      {
-        root: pane || null,
-        rootMargin: '-30% 0px -45% 0px',
-        threshold: [0.05, 0.25, 0.5]
-      }
-    )
-
-    sectionEls.forEach((section) => observer.observe(section))
-
-    let frame = 0
-    const onScroll = () => {
-      if (frame) return
-      frame = window.requestAnimationFrame(() => {
-        frame = 0
-        // The page content now scrolls inside the editor pane, so progress
-        // has to be read from that element, not from the window.
-        const currentPane = document.querySelector('.ide__viewport')
-        const max = currentPane ? currentPane.scrollHeight - currentPane.clientHeight : 0
-        const ratio = max > 0 ? Math.min(1, currentPane.scrollTop / max) : 0
-        if (progressBarRef.current) {
-          progressBarRef.current.style.transform = `scaleX(${ratio})`
-        }
-      })
-    }
-    onScroll()
-
-    if (pane) pane.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('scroll', onScroll, { passive: true })
-
-    return () => {
-      observer.disconnect()
-      if (pane) pane.removeEventListener('scroll', onScroll)
-      window.removeEventListener('scroll', onScroll)
-      if (frame) window.cancelAnimationFrame(frame)
-      if (hashFrame) window.cancelAnimationFrame(hashFrame)
-    }
-  }, [mode, ready])
-
-  if (mode === 'ramen') {
-    return (
-      <ErrorBoundary
-        fallback={(error, reset) => (
-          <div
-            role="alert"
-            style={{
-              minHeight: '100dvh',
-              padding: '2rem',
-              background: '#0D0A09',
-              color: '#F5EFE4',
-              fontFamily: 'var(--font-display, system-ui, sans-serif)',
-              display: 'grid',
-              placeItems: 'center'
-            }}
-          >
-            <div style={{ maxWidth: '460px', width: '100%', display: 'grid', gap: '1rem' }}>
-              <span
+  return (
+    <ErrorBoundary
+      fallback={(error, reset) => (
+        <div
+          role="alert"
+          style={{
+            minHeight: '100dvh',
+            padding: '2rem',
+            background: '#0D0A09',
+            color: '#F5EFE4',
+            fontFamily: 'var(--font-display, system-ui, sans-serif)',
+            display: 'grid',
+            placeItems: 'center'
+          }}
+        >
+          <div style={{ maxWidth: '460px', width: '100%', display: 'grid', gap: '1rem' }}>
+            <span
+              style={{
+                color: '#E5B060',
+                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                fontSize: '0.78rem'
+              }}
+            >
+              SHIROGANE RAMEN SHOP
+            </span>
+            <h1 style={{ margin: 0, fontSize: '1.5rem' }}>3D scene unavailable</h1>
+            <p style={{ margin: 0, color: '#B7AA98', fontSize: '0.92rem', lineHeight: 1.5 }}>
+              {error?.message || 'WebGL could not be initialized on this device.'}
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <button
+                type="button"
+                onClick={reset}
                 style={{
-                  color: '#E5B060',
-                  fontFamily: 'var(--font-mono, ui-monospace, monospace)',
-                  fontSize: '0.78rem'
+                  padding: '0.65rem 1.1rem',
+                  borderRadius: '0.5rem',
+                  border: '1px solid rgba(229, 176, 96, 0.55)',
+                  background: 'rgba(232, 75, 38, 0.22)',
+                  color: '#F5EFE4',
+                  fontWeight: 600,
+                  cursor: 'pointer'
                 }}
               >
-                3D RAMEN SHOP FALLBACK
-              </span>
-              <h1 style={{ margin: 0, fontSize: '1.5rem' }}>3D scene unavailable</h1>
-              <p style={{ margin: 0, color: '#B7AA98', fontSize: '0.92rem', lineHeight: 1.5 }}>
-                {error?.message || 'WebGL could not be initialized on this device.'}
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('ide', { skipBoot: true })}
-                  style={{
-                    padding: '0.65rem 1.1rem',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(229, 176, 96, 0.55)',
-                    background: 'rgba(232, 75, 38, 0.22)',
-                    color: '#F5EFE4',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Open IDE Mode
-                </button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  style={{
-                    padding: '0.65rem 1.1rem',
-                    borderRadius: '0.5rem',
-                    border: '1px solid rgba(245, 239, 228, 0.18)',
-                    background: 'transparent',
-                    color: '#B7AA98',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Retry 3D
-                </button>
-              </div>
+                Retry 3D
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                style={{
+                  padding: '0.65rem 1.1rem',
+                  borderRadius: '0.5rem',
+                  border: '1px solid rgba(245, 239, 228, 0.18)',
+                  background: 'transparent',
+                  color: '#B7AA98',
+                  cursor: 'pointer'
+                }}
+              >
+                Reload Page
+              </button>
             </div>
           </div>
-        )}
-      >
-        <Suspense fallback={<RamenChunkLoader onSkipToIde={() => navigateTo('ide', { skipBoot: true })} />}>
-          <RamenExperience onSwitchToIde={(hash) => navigateTo('ide', { hash, skipBoot: true })} />
-        </Suspense>
-      </ErrorBoundary>
-    )
-  }
-
-  return (
-    <>
-      {!ready ? (
-        <BootScreen onReady={() => setReady(true)} />
-      ) : (
-        <ErrorBoundary>
-          <>
-            <CursorCat />
-            <IDEShell
-              activeSection={activeSection}
-              onSwitchToIsland={() => navigateTo('ramen')}
-              progressBar={
-                <div className="progress" aria-hidden="true">
-                  <span ref={progressBarRef} style={{ transform: 'scaleX(0)' }} />
-                </div>
-              }
-            >
-              <Hero />
-              <About />
-              <ContributionGraph />
-              <Projects />
-              <SystemFlow />
-              <Skills />
-              <Experience />
-              <AIExperiments />
-              <Education />
-              <Certifications />
-              <Contact />
-            </IDEShell>
-          </>
-        </ErrorBoundary>
+        </div>
       )}
-    </>
+    >
+      <Suspense fallback={<RamenChunkLoader />}>
+        <RamenExperience />
+      </Suspense>
+    </ErrorBoundary>
   )
 }

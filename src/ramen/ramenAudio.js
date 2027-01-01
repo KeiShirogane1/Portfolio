@@ -1,29 +1,64 @@
 export const RADIO_TRACKS = [
   {
-    id: 'kataware',
-    title: 'Kataware Twilight',
-    jpTitle: 'かたわれの記憶',
-    artist: 'extenz',
+    id: 'still-noren',
+    title: 'Still Noren',
+    jpTitle: '静かな暖簾',
+    artist: 'Shirogane Original',
     license: 'CC0 1.0',
-    src: '/audio/music/track-1-kataware-piano.mp3',
+    src: '/audio/music/track-1-still-noren.mp3',
   },
   {
-    id: 'midnight-noren',
-    title: 'Midnight Noren',
-    jpTitle: '深夜の暖簾',
-    artist: 'cynicmusic',
+    id: 'midnight-lanterns',
+    title: 'Midnight Lanterns',
+    jpTitle: '深夜の提灯',
+    artist: 'Shirogane Original',
     license: 'CC0 1.0',
-    src: '/audio/music/track-2-midnight-noren-piano.mp3',
+    src: '/audio/music/track-2-midnight-lanterns.mp3',
   },
   {
-    id: 'sakura-rain',
-    title: 'Sakura Rain',
-    jpTitle: '桜雨の旋律',
-    artist: 'Joth',
+    id: 'rain-on-hinoki',
+    title: 'Rain on Hinoki',
+    jpTitle: '檜の雨音',
+    artist: 'Shirogane Original',
     license: 'CC0 1.0',
-    src: '/audio/music/track-3-sakura-rain-piano.mp3',
+    src: '/audio/music/track-3-rain-on-hinoki.mp3',
+  },
+  {
+    id: 'warm-broth-dawn',
+    title: 'Warm Broth Dawn',
+    jpTitle: '朝湯気の記憶',
+    artist: 'Shirogane Original',
+    license: 'CC0 1.0',
+    src: '/audio/music/track-4-warm-broth-dawn.mp3',
+  },
+  {
+    id: 'paper-moonlight',
+    title: 'Paper Moonlight',
+    jpTitle: '障子の月影',
+    artist: 'Shirogane Original',
+    license: 'CC0 1.0',
+    src: '/audio/music/track-5-paper-moonlight.mp3',
+  },
+  {
+    id: 'last-train-home',
+    title: 'Last Train Home',
+    jpTitle: '終電のあと',
+    artist: 'Shirogane Original',
+    license: 'CC0 1.0',
+    src: '/audio/music/track-6-last-train-home.mp3',
   },
 ]
+
+export const DEFAULT_MIXER_VOLUMES = {
+  master: 0.85,
+  music: 0.72,
+  cooking: 0.85,
+  ambience: 0.80,
+  companions: 0.85,
+}
+
+const MIXER_STORAGE_KEY = 'ramen:audio-mixer:v1'
+const MIXER_CHANNELS = ['master', 'music', 'cooking', 'ambience', 'companions']
 
 const SFX_URLS = {
   nightAmbience: '/audio/sfx/night-ambience.mp3',
@@ -38,22 +73,69 @@ const SFX_URLS = {
 }
 
 const MAX_MUSIC_CACHE = 2
-const MASTER_VOLUME = 0.72
-const MUSIC_BUS_VOLUME = 0.34
-const SFX_BUS_VOLUME = 0.85
+const MAX_PLAY_HISTORY = 24
+const MASTER_VOLUME = 0.78
+const MUSIC_BUS_CEILING = 0.42
+const COOKING_BUS_CEILING = 1.0
+const AMBIENCE_BUS_CEILING = 1.0
+const COMPANIONS_BUS_CEILING = 1.0
+const UI_SFX_BUS_VOLUME = 0.9
+
+function clamp01(value, fallback) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return fallback
+  return Math.max(0, Math.min(1, num))
+}
+
+function loadStoredVolumes() {
+  const base = { ...DEFAULT_MIXER_VOLUMES }
+  if (typeof window === 'undefined' || !window.localStorage) return base
+  try {
+    const raw = window.localStorage.getItem(MIXER_STORAGE_KEY)
+    if (!raw) return base
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return base
+    for (const ch of MIXER_CHANNELS) {
+      if (ch in parsed) {
+        base[ch] = clamp01(parsed[ch], DEFAULT_MIXER_VOLUMES[ch])
+      }
+    }
+    return base
+  } catch {
+    return base
+  }
+}
+
+function saveStoredVolumes(volumes) {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(MIXER_STORAGE_KEY, JSON.stringify(volumes))
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
 
 export function createRamenAudio() {
   let ctx = null
   let masterGain = null
-  let ambienceGain = null
-  let simmerGain = null
-  let sfxGain = null
   let musicGain = null
+  let cookingGain = null
+  let simmerGain = null
+  let kitchenSfxGain = null
+  let ambienceBusGain = null
+  let ambienceGain = null
+  let companionsGain = null
+  let uiSfxGain = null
 
+  const volumes = loadStoredVolumes()
+
+  // Always start unmuted on initial page load
   let enabled = true
   let radioPlaying = true
   let hasUserToggledRadio = false
-  let trackIndex = 0
+  let trackIndex = Math.floor(Math.random() * RADIO_TRACKS.length)
+  let playHistory = [trackIndex]
+  let historyCursor = 0
   let sceneProgress = 0
   let chefStirring = true
   let disposed = false
@@ -74,6 +156,7 @@ export function createRamenAudio() {
   let ambienceLoopNode = null
   let simmerLoopNode = null
   let fallbackSimmerNodes = null
+  const pendingFadeEntries = new Set()
   let noiseBuffer = null
   let prewarmStarted = false
   let prewarmTimer = 0
@@ -89,6 +172,25 @@ export function createRamenAudio() {
   const warnedUrls = new Set()
   const listeners = new Set()
 
+  function getMasterTargetGain() {
+    if (!enabled || volumes.master <= 0.001) return 0.0001
+    return Math.max(0.0001, MASTER_VOLUME * volumes.master)
+  }
+
+  function getMusicTargetGain() {
+    if (!enabled || !radioPlaying || volumes.music <= 0.001) return 0.0001
+    return Math.max(0.0001, MUSIC_BUS_CEILING * volumes.music)
+  }
+
+  function rampGain(gainNode, target, rampSec = 0.04) {
+    if (!ctx || !gainNode) return
+    const now = ctx.currentTime
+    const safeTarget = Math.max(0.0001, target)
+    gainNode.gain.cancelScheduledValues(now)
+    gainNode.gain.setValueAtTime(Math.max(0.0001, gainNode.gain.value), now)
+    gainNode.gain.linearRampToValueAtTime(safeTarget, now + rampSec)
+  }
+
   function getRadioState() {
     return {
       soundEnabled: enabled,
@@ -96,6 +198,7 @@ export function createRamenAudio() {
       trackIndex,
       track: RADIO_TRACKS[trackIndex],
       tracks: RADIO_TRACKS,
+      volumes: { ...volumes },
     }
   }
 
@@ -162,16 +265,9 @@ export function createRamenAudio() {
 
   function updateEnvironmentGains(rampSec = 0.18) {
     if (!ctx || !ambienceGain || !simmerGain) return
-    const now = ctx.currentTime
     const { nightTarget, simmerTarget } = computeAmbienceTargets()
-
-    ambienceGain.gain.cancelScheduledValues(now)
-    ambienceGain.gain.setValueAtTime(Math.max(0.0001, ambienceGain.gain.value), now)
-    ambienceGain.gain.linearRampToValueAtTime(nightTarget, now + rampSec)
-
-    simmerGain.gain.cancelScheduledValues(now)
-    simmerGain.gain.setValueAtTime(Math.max(0.0001, simmerGain.gain.value), now)
-    simmerGain.gain.linearRampToValueAtTime(simmerTarget, now + rampSec)
+    rampGain(ambienceGain, nightTarget, rampSec)
+    rampGain(simmerGain, simmerTarget, rampSec)
   }
 
   function initGraph() {
@@ -183,21 +279,37 @@ export function createRamenAudio() {
     masterGain.gain.value = 0.0001
     masterGain.connect(ctx.destination)
 
-    ambienceGain = ctx.createGain()
-    ambienceGain.gain.value = 0.112
-    ambienceGain.connect(masterGain)
-
-    simmerGain = ctx.createGain()
-    simmerGain.gain.value = 0.02
-    simmerGain.connect(masterGain)
-
-    sfxGain = ctx.createGain()
-    sfxGain.gain.value = SFX_BUS_VOLUME
-    sfxGain.connect(masterGain)
-
     musicGain = ctx.createGain()
     musicGain.gain.value = 0.0001
     musicGain.connect(masterGain)
+
+    cookingGain = ctx.createGain()
+    cookingGain.gain.value = Math.max(0.0001, COOKING_BUS_CEILING * volumes.cooking)
+    cookingGain.connect(masterGain)
+
+    simmerGain = ctx.createGain()
+    simmerGain.gain.value = 0.02
+    simmerGain.connect(cookingGain)
+
+    kitchenSfxGain = ctx.createGain()
+    kitchenSfxGain.gain.value = 0.85
+    kitchenSfxGain.connect(cookingGain)
+
+    ambienceBusGain = ctx.createGain()
+    ambienceBusGain.gain.value = Math.max(0.0001, AMBIENCE_BUS_CEILING * volumes.ambience)
+    ambienceBusGain.connect(masterGain)
+
+    ambienceGain = ctx.createGain()
+    ambienceGain.gain.value = 0.112
+    ambienceGain.connect(ambienceBusGain)
+
+    companionsGain = ctx.createGain()
+    companionsGain.gain.value = Math.max(0.0001, COMPANIONS_BUS_CEILING * volumes.companions)
+    companionsGain.connect(masterGain)
+
+    uiSfxGain = ctx.createGain()
+    uiSfxGain.gain.value = UI_SFX_BUS_VOLUME
+    uiSfxGain.connect(masterGain)
 
     updateEnvironmentGains(0.02)
     return ctx
@@ -411,45 +523,82 @@ export function createRamenAudio() {
   function stopCurrentMusicNode(fadeSec = 0.18) {
     const oldNode = currentMusicNode
     const oldFade = currentMusicFade
-    currentMusicNode = null
-    currentMusicFade = null
-    currentMusicSrc = null
 
-    if (!oldNode || !ctx) return
-    const now = ctx.currentTime
-    if (oldFade) {
-      oldFade.gain.cancelScheduledValues(now)
-      oldFade.gain.setValueAtTime(Math.max(0.0001, oldFade.gain.value), now)
-      oldFade.gain.linearRampToValueAtTime(0.0001, now + fadeSec)
+    if (oldNode) {
+      oldNode.onended = null
     }
-    window.setTimeout(() => {
+
+    if (!ctx || fadeSec <= 0) {
       try {
-        oldNode.stop()
+        oldNode?.stop()
       } catch {
         // Ignore already stopped
       }
       try {
-        oldNode.disconnect()
+        oldNode?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      try {
         oldFade?.disconnect()
       } catch {
         // Ignore disconnect errors
       }
+      currentMusicNode = null
+      currentMusicFade = null
+      currentMusicSrc = null
+      return
+    }
+
+    if (oldFade) {
+      const now = ctx.currentTime
+      oldFade.gain.cancelScheduledValues(now)
+      oldFade.gain.setValueAtTime(Math.max(0.0001, oldFade.gain.value), now)
+      oldFade.gain.linearRampToValueAtTime(0.0001, now + fadeSec)
+    }
+
+    currentMusicNode = null
+    currentMusicFade = null
+    currentMusicSrc = null
+
+    if (!oldNode && !oldFade) return
+
+    const entry = {
+      timerId: 0,
+      node: oldNode,
+      fade: oldFade,
+    }
+    entry.timerId = window.setTimeout(() => {
+      pendingFadeEntries.delete(entry)
+      try {
+        entry.node?.stop()
+      } catch {
+        // Ignore already stopped
+      }
+      try {
+        entry.node?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      try {
+        entry.fade?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
     }, Math.round(fadeSec * 1000) + 25)
+    pendingFadeEntries.add(entry)
   }
 
   async function startTrackPlayback(index, fadeSec = 0.18) {
-    if (disposed || !ctx || !musicGain) return
+    if (disposed || !ctx || !musicGain) return false
     const track = RADIO_TRACKS[index]
-    if (!track) return
+    if (!track) return false
 
     const gen = ++musicGeneration
     const prevSrc = currentMusicSrc
     if (prevSrc && prevSrc === track.src && currentMusicNode) {
-      const now = ctx.currentTime
-      musicGain.gain.cancelScheduledValues(now)
-      musicGain.gain.setValueAtTime(Math.max(0.0001, musicGain.gain.value), now)
-      musicGain.gain.linearRampToValueAtTime(MUSIC_BUS_VOLUME, now + fadeSec)
-      return
+      rampGain(musicGain, getMusicTargetGain(), fadeSec)
+      return true
     }
 
     stopCurrentMusicNode(fadeSec)
@@ -460,16 +609,18 @@ export function createRamenAudio() {
       !enabled ||
       !radioPlaying ||
       ctx.state !== 'running' ||
-      gen !== musicGeneration ||
-      !buffer
+      gen !== musicGeneration
     ) {
-      return
+      return false
+    }
+    if (!buffer) {
+      return false
     }
 
     const now = ctx.currentTime
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.loop = true
+    source.loop = false
 
     const trackFade = ctx.createGain()
     trackFade.gain.setValueAtTime(0.0001, now)
@@ -478,14 +629,34 @@ export function createRamenAudio() {
     source.connect(trackFade)
     trackFade.connect(musicGain)
 
-    musicGain.gain.cancelScheduledValues(now)
-    musicGain.gain.setValueAtTime(Math.max(0.0001, musicGain.gain.value), now)
-    musicGain.gain.linearRampToValueAtTime(MUSIC_BUS_VOLUME, now + fadeSec)
+    rampGain(musicGain, getMusicTargetGain(), fadeSec)
+
+    source.onended = () => {
+      if (currentMusicNode === source) {
+        currentMusicNode = null
+        currentMusicFade = null
+        currentMusicSrc = null
+      }
+      try {
+        source.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      try {
+        trackFade.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      if (gen === musicGeneration && !disposed && enabled && radioPlaying) {
+        nextTrack()
+      }
+    }
 
     source.start(now)
     currentMusicNode = source
     currentMusicFade = trackFade
     currentMusicSrc = track.src
+    return true
   }
 
   function cleanupGestureUnlock() {
@@ -570,10 +741,10 @@ export function createRamenAudio() {
 
       if (!isActivated) {
         isActivated = true
-        const now = ctx.currentTime
-        masterGain.gain.cancelScheduledValues(now)
-        masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now)
-        masterGain.gain.linearRampToValueAtTime(MASTER_VOLUME, now + 0.35)
+        rampGain(masterGain, getMasterTargetGain(), 0.35)
+        rampGain(cookingGain, COOKING_BUS_CEILING * volumes.cooking, 0.05)
+        rampGain(ambienceBusGain, AMBIENCE_BUS_CEILING * volumes.ambience, 0.05)
+        rampGain(companionsGain, COMPANIONS_BUS_CEILING * volumes.companions, 0.05)
 
         prewarmAudio()
         ensureAmbientLoops()
@@ -582,8 +753,7 @@ export function createRamenAudio() {
         if (radioPlaying) {
           startTrackPlayback(trackIndex, 0.25)
         } else if (musicGain) {
-          musicGain.gain.cancelScheduledValues(now)
-          musicGain.gain.setValueAtTime(0.0001, now)
+          rampGain(musicGain, 0.0001, 0.02)
         }
       }
 
@@ -596,6 +766,14 @@ export function createRamenAudio() {
     } finally {
       unlockPromise = null
     }
+  }
+
+  async function unlockIfGesture() {
+    if (disposed || !enabled) return false
+    if (!ctx || ctx.state !== 'running') {
+      return unlockAndEnable()
+    }
+    return true
   }
 
   async function start() {
@@ -640,15 +818,24 @@ export function createRamenAudio() {
     return false
   }
 
-  async function toggle() {
+  async function setSoundEnabled(nextEnabled) {
     if (disposed) return false
-    if (!enabled) {
+    const wantEnabled = Boolean(nextEnabled)
+
+    if (wantEnabled) {
+      if (volumes.master <= 0.001) {
+        volumes.master = DEFAULT_MIXER_VOLUMES.master
+        saveStoredVolumes(volumes)
+      }
       enabled = true
       if (!hasUserToggledRadio) {
         radioPlaying = true
       }
       const ok = await unlockAndEnable()
-      if (!ok && !disposed) {
+      if (ctx && masterGain && ctx.state === 'running') {
+        rampGain(masterGain, getMasterTargetGain(), 0.18)
+      }
+      if (!disposed) {
         notify()
       }
       return ok
@@ -659,10 +846,7 @@ export function createRamenAudio() {
     cleanupGestureUnlock()
     musicGeneration += 1
     if (ctx && masterGain) {
-      const now = ctx.currentTime
-      masterGain.gain.cancelScheduledValues(now)
-      masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now)
-      masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.18)
+      rampGain(masterGain, 0.0001, 0.18)
       if (suspendTimer) window.clearTimeout(suspendTimer)
       suspendTimer = window.setTimeout(() => {
         suspendTimer = 0
@@ -675,14 +859,73 @@ export function createRamenAudio() {
     return false
   }
 
+  async function toggle() {
+    if (disposed) return false
+    return setSoundEnabled(!enabled)
+  }
+
+  function setChannelVolume(channel, value) {
+    if (disposed || !MIXER_CHANNELS.includes(channel)) return getRadioState()
+    const num = Number(value)
+    if (!Number.isFinite(num)) return getRadioState()
+    const clamped = Math.max(0, Math.min(1, num))
+    volumes[channel] = clamped
+    saveStoredVolumes(volumes)
+
+    if (channel === 'master') {
+      if (clamped > 0.001) {
+        if (!enabled) {
+          enabled = true
+          if (!hasUserToggledRadio) {
+            radioPlaying = true
+          }
+          unlockAndEnable()
+        } else if (ctx && masterGain) {
+          rampGain(masterGain, MASTER_VOLUME * clamped, 0.04)
+          if (ctx.state !== 'running') {
+            unlockAndEnable()
+          }
+        }
+      } else if (ctx && masterGain) {
+        rampGain(masterGain, 0.0001, 0.04)
+      }
+    } else if (channel === 'music') {
+      if (ctx && musicGain) {
+        rampGain(musicGain, getMusicTargetGain(), 0.04)
+      }
+    } else if (channel === 'cooking') {
+      if (ctx && cookingGain) {
+        rampGain(cookingGain, COOKING_BUS_CEILING * clamped, 0.04)
+      }
+    } else if (channel === 'ambience') {
+      if (ctx && ambienceBusGain) {
+        rampGain(ambienceBusGain, AMBIENCE_BUS_CEILING * clamped, 0.04)
+      }
+    } else if (channel === 'companions') {
+      if (ctx && companionsGain) {
+        rampGain(companionsGain, COMPANIONS_BUS_CEILING * clamped, 0.04)
+      }
+    }
+
+    notify()
+    return getRadioState()
+  }
+
   async function toggleRadio() {
     if (disposed) return getRadioState()
     hasUserToggledRadio = true
     if (!enabled) {
+      if (volumes.master <= 0.001) {
+        volumes.master = DEFAULT_MIXER_VOLUMES.master
+        saveStoredVolumes(volumes)
+      }
       enabled = true
       radioPlaying = true
-      await unlockAndEnable()
       notify()
+      await unlockAndEnable()
+      if (!disposed) {
+        notify()
+      }
       return getRadioState()
     }
 
@@ -691,37 +934,67 @@ export function createRamenAudio() {
       if (!radioPlaying) {
         musicGeneration += 1
       }
-      await unlockAndEnable()
       notify()
+      await unlockAndEnable()
+      if (!disposed) {
+        notify()
+      }
       return getRadioState()
     }
 
     cleanupGestureUnlock()
-    radioPlaying = !radioPlaying
-    if (radioPlaying) {
-      await startTrackPlayback(trackIndex, 0.15)
+    const nextPlaying = !radioPlaying
+    radioPlaying = nextPlaying
+    notify()
+
+    if (nextPlaying) {
+      const genBefore = musicGeneration
+      const started = await startTrackPlayback(trackIndex, 0.15)
+      if (!disposed && !started && radioPlaying && musicGeneration === genBefore + 1) {
+        radioPlaying = false
+        notify()
+      }
     } else {
       musicGeneration += 1
       if (ctx && musicGain) {
-        const now = ctx.currentTime
-        musicGain.gain.cancelScheduledValues(now)
-        musicGain.gain.setValueAtTime(Math.max(0.0001, musicGain.gain.value), now)
-        musicGain.gain.linearRampToValueAtTime(0.0001, now + 0.15)
+        rampGain(musicGain, 0.0001, 0.15)
       }
       stopCurrentMusicNode(0.15)
     }
-    notify()
     return getRadioState()
   }
 
-  async function selectTrack(index) {
-    if (disposed) return getRadioState()
+  function pickRandomTrackIndex() {
+    const count = RADIO_TRACKS.length
+    if (count <= 1) return 0
+
+    const excluded = new Set([trackIndex])
+    if (count >= 4 && historyCursor >= 1) {
+      excluded.add(playHistory[historyCursor - 1])
+    }
+
+    const candidates = []
+    for (let i = 0; i < count; i += 1) {
+      if (!excluded.has(i)) candidates.push(i)
+    }
+    const pool = candidates.length > 0
+      ? candidates
+      : Array.from({ length: count }, (_, i) => i).filter((i) => i !== trackIndex)
+
+    return pool[Math.floor(Math.random() * pool.length)]
+  }
+
+  async function playTrackAtIndex(index) {
     const count = RADIO_TRACKS.length
     trackIndex = ((index % count) + count) % count
     hasUserToggledRadio = true
     radioPlaying = true
 
     if (!enabled || !ctx || ctx.state !== 'running') {
+      if (!enabled && volumes.master <= 0.001) {
+        volumes.master = DEFAULT_MIXER_VOLUMES.master
+        saveStoredVolumes(volumes)
+      }
       enabled = true
       await unlockAndEnable()
       notify()
@@ -734,16 +1007,48 @@ export function createRamenAudio() {
     return getRadioState()
   }
 
-  function nextTrack() {
-    return selectTrack(trackIndex + 1)
+  async function selectTrack(index) {
+    if (disposed) return getRadioState()
+    const count = RADIO_TRACKS.length
+    const normalized = ((index % count) + count) % count
+    playHistory = playHistory.slice(0, historyCursor + 1)
+    playHistory.push(normalized)
+    if (playHistory.length > MAX_PLAY_HISTORY) {
+      playHistory = playHistory.slice(playHistory.length - MAX_PLAY_HISTORY)
+    }
+    historyCursor = playHistory.length - 1
+    return playTrackAtIndex(normalized)
   }
 
-  function prevTrack() {
-    return selectTrack(trackIndex - 1)
+  async function nextTrack() {
+    if (disposed) return getRadioState()
+    if (historyCursor < playHistory.length - 1) {
+      historyCursor += 1
+      return playTrackAtIndex(playHistory[historyCursor])
+    }
+    const nextIdx = pickRandomTrackIndex()
+    playHistory.push(nextIdx)
+    if (playHistory.length > MAX_PLAY_HISTORY) {
+      playHistory = playHistory.slice(playHistory.length - MAX_PLAY_HISTORY)
+    }
+    historyCursor = playHistory.length - 1
+    return playTrackAtIndex(nextIdx)
   }
 
-  function playProceduralClick(freqStart, freqEnd, gainPeak, duration = 0.08) {
-    if (disposed || !enabled || !ctx || !sfxGain || ctx.state !== 'running') return
+  async function prevTrack() {
+    if (disposed) return getRadioState()
+    if (historyCursor > 0) {
+      historyCursor -= 1
+      return playTrackAtIndex(playHistory[historyCursor])
+    }
+    const prevIdx = pickRandomTrackIndex()
+    playHistory = [prevIdx, ...playHistory].slice(0, MAX_PLAY_HISTORY)
+    historyCursor = 0
+    return playTrackAtIndex(prevIdx)
+  }
+
+  function playProceduralClick(freqStart, freqEnd, gainPeak, duration = 0.08, targetBus = kitchenSfxGain) {
+    if (disposed || !enabled || !ctx || !targetBus || ctx.state !== 'running') return
     const now = ctx.currentTime
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
@@ -754,13 +1059,13 @@ export function createRamenAudio() {
     gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008)
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
     osc.connect(gain)
-    gain.connect(sfxGain)
+    gain.connect(targetBus)
     osc.start(now)
     osc.stop(now + duration + 0.02)
   }
 
-  function playBufferOneShot(url, volume, playbackRate = 1.0, fallbackFn = null) {
-    if (disposed || !enabled || !ctx || !sfxGain || ctx.state !== 'running') return
+  function playBufferOneShot(url, volume, playbackRate = 1.0, fallbackFn = null, targetBus = kitchenSfxGain) {
+    if (disposed || !enabled || !ctx || !targetBus || ctx.state !== 'running') return
     if (volume <= 0.001) return
 
     const cached = sfxBuffers.get(url)
@@ -773,13 +1078,13 @@ export function createRamenAudio() {
       const gain = ctx.createGain()
       gain.gain.value = volume
       source.connect(gain)
-      gain.connect(sfxGain)
+      gain.connect(targetBus)
       source.start(now)
       return
     }
 
     loadSfxBuffer(url).then((buffer) => {
-      if (disposed || !enabled || !ctx || !sfxGain || ctx.state !== 'running') return
+      if (disposed || !enabled || !ctx || !targetBus || ctx.state !== 'running') return
       if (!buffer) {
         fallbackFn?.()
         return
@@ -792,7 +1097,7 @@ export function createRamenAudio() {
       const gain = ctx.createGain()
       gain.gain.value = volume
       source.connect(gain)
-      gain.connect(sfxGain)
+      gain.connect(targetBus)
       source.start(now)
     })
   }
@@ -804,20 +1109,36 @@ export function createRamenAudio() {
 
     const jitter = 0.95 + Math.random() * 0.1
     if (type === 'footstep') {
-      playBufferOneShot(SFX_URLS.woodFootsteps, 0.136 * prox, jitter, () =>
-        playProceduralClick(140, 70, 0.024 * prox, 0.07)
+      playBufferOneShot(
+        SFX_URLS.woodFootsteps,
+        0.136 * prox,
+        jitter,
+        () => playProceduralClick(140, 70, 0.024 * prox, 0.07, kitchenSfxGain),
+        kitchenSfxGain
       )
     } else if (type === 'stir_tick') {
-      playBufferOneShot(SFX_URLS.potStirring, 0.112 * prox, jitter, () =>
-        playProceduralClick(260, 180, 0.012 * prox, 0.14)
+      playBufferOneShot(
+        SFX_URLS.potStirring,
+        0.112 * prox,
+        jitter,
+        () => playProceduralClick(260, 180, 0.012 * prox, 0.14, kitchenSfxGain),
+        kitchenSfxGain
       )
     } else if (type === 'chop_meat') {
-      playBufferOneShot(SFX_URLS.knifeChopMeat, 0.15 * prox, 0.95 + Math.random() * 0.08, () =>
-        playProceduralClick(220, 95, 0.032 * prox, 0.06)
+      playBufferOneShot(
+        SFX_URLS.knifeChopMeat,
+        0.15 * prox,
+        0.95 + Math.random() * 0.08,
+        () => playProceduralClick(220, 95, 0.032 * prox, 0.06, kitchenSfxGain),
+        kitchenSfxGain
       )
     } else if (type === 'chop_veg') {
-      playBufferOneShot(SFX_URLS.knifeChopVeg, 0.14 * prox, 0.97 + Math.random() * 0.09, () =>
-        playProceduralClick(420, 170, 0.028 * prox, 0.05)
+      playBufferOneShot(
+        SFX_URLS.knifeChopVeg,
+        0.14 * prox,
+        0.97 + Math.random() * 0.09,
+        () => playProceduralClick(420, 170, 0.028 * prox, 0.05, kitchenSfxGain),
+        kitchenSfxGain
       )
     }
   }
@@ -828,13 +1149,13 @@ export function createRamenAudio() {
     if (prox <= 0) return
 
     if (who === 'luna') {
-      playBufferOneShot(SFX_URLS.catMeowAdult, 0.22 * prox, 0.96)
+      playBufferOneShot(SFX_URLS.catMeowAdult, 0.22 * prox, 0.96, null, companionsGain)
     } else if (who === 'artemis') {
-      playBufferOneShot(SFX_URLS.catMeowAdult, 0.2 * prox, 1.07)
+      playBufferOneShot(SFX_URLS.catMeowAdult, 0.2 * prox, 1.07, null, companionsGain)
     } else if (who === 'diana') {
-      playBufferOneShot(SFX_URLS.catMeowKitten, 0.22 * prox, 1.02)
+      playBufferOneShot(SFX_URLS.catMeowKitten, 0.22 * prox, 1.02, null, companionsGain)
     } else if (who === 'shiba') {
-      playBufferOneShot(SFX_URLS.dogBark, 0.24 * prox, 0.98 + Math.random() * 0.05)
+      playBufferOneShot(SFX_URLS.dogBark, 0.24 * prox, 0.98 + Math.random() * 0.05, null, companionsGain)
     }
   }
 
@@ -853,7 +1174,7 @@ export function createRamenAudio() {
   }
 
   function playNorenRustle() {
-    if (disposed || !enabled || !ctx || !sfxGain || ctx.state !== 'running') return
+    if (disposed || !enabled || !ctx || !uiSfxGain || ctx.state !== 'running') return
     const now = ctx.currentTime
 
     const src = ctx.createBufferSource()
@@ -872,12 +1193,12 @@ export function createRamenAudio() {
 
     src.connect(filter)
     filter.connect(gain)
-    gain.connect(sfxGain)
+    gain.connect(uiSfxGain)
     src.start(now, Math.random() * 0.6, 0.28)
   }
 
   function playMenuLift(opening = true) {
-    if (disposed || !enabled || !ctx || !sfxGain || ctx.state !== 'running') return
+    if (disposed || !enabled || !ctx || !uiSfxGain || ctx.state !== 'running') return
     const now = ctx.currentTime
 
     const osc = ctx.createOscillator()
@@ -891,7 +1212,7 @@ export function createRamenAudio() {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16)
 
     osc.connect(gain)
-    gain.connect(sfxGain)
+    gain.connect(uiSfxGain)
     osc.start(now)
     osc.stop(now + 0.18)
 
@@ -907,7 +1228,7 @@ export function createRamenAudio() {
 
     paperSrc.connect(bp)
     bp.connect(pGain)
-    pGain.connect(sfxGain)
+    pGain.connect(uiSfxGain)
     paperSrc.start(now, Math.random() * 0.4, 0.16)
   }
 
@@ -952,23 +1273,100 @@ export function createRamenAudio() {
       window.cancelIdleCallback(prewarmIdleId)
       prewarmIdleId = 0
     }
+    for (const entry of pendingFadeEntries) {
+      window.clearTimeout(entry.timerId)
+      try {
+        entry.node?.stop()
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      try {
+        entry.node?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      try {
+        entry.fade?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+    }
+    pendingFadeEntries.clear()
+
+    if (currentMusicNode) {
+      currentMusicNode.onended = null
+    }
     try {
       ambienceLoopNode?.stop()
+    } catch {
+      // Ignore already-stopped nodes
+    }
+    try {
       simmerLoopNode?.stop()
+    } catch {
+      // Ignore already-stopped nodes
+    }
+    try {
       currentMusicNode?.stop()
     } catch {
       // Ignore already-stopped nodes
     }
+    try {
+      ambienceLoopNode?.disconnect()
+    } catch {
+      // Ignore disconnect errors
+    }
+    try {
+      simmerLoopNode?.disconnect()
+    } catch {
+      // Ignore disconnect errors
+    }
+    try {
+      currentMusicNode?.disconnect()
+    } catch {
+      // Ignore disconnect errors
+    }
+    try {
+      currentMusicFade?.disconnect()
+    } catch {
+      // Ignore disconnect errors
+    }
     stopProceduralSimmerFallback()
+
+    const gainNodes = [
+      masterGain,
+      musicGain,
+      cookingGain,
+      simmerGain,
+      kitchenSfxGain,
+      ambienceBusGain,
+      ambienceGain,
+      companionsGain,
+      uiSfxGain,
+    ]
+    for (const node of gainNodes) {
+      try {
+        node?.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+    }
+
     if (ctx) {
       ctx.close().catch(() => {})
       ctx = null
     }
+
     masterGain = null
-    ambienceGain = null
-    simmerGain = null
-    sfxGain = null
     musicGain = null
+    cookingGain = null
+    simmerGain = null
+    kitchenSfxGain = null
+    ambienceBusGain = null
+    ambienceGain = null
+    companionsGain = null
+    uiSfxGain = null
+
     ambienceLoopNode = null
     simmerLoopNode = null
     currentMusicNode = null
@@ -985,6 +1383,9 @@ export function createRamenAudio() {
   return {
     start,
     toggle,
+    setSoundEnabled,
+    setChannelVolume,
+    unlockIfGesture,
     playNorenRustle,
     playMenuLift,
     playChefEvent,

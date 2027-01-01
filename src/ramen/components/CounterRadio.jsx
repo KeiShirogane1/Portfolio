@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { NOOK_BOUNDS } from '../constants.js'
+import { RADIO_TRACKS } from '../ramenAudio.js'
 
 const RADIO_POSITION = [0.245, NOOK_BOUNDS.counterTopY, -1.89]
 const RADIO_ROTATION = [0, -Math.PI / 2 - 0.16, 0]
@@ -436,8 +437,9 @@ function CounterRadio({
     const highlightNow = hoveredRef.current && interactive
     const targetGlow = !menuOpen && highlightNow ? 1 : 0
     const targetDial = radioPlaying ? 1 : 0
-    const normalized = ((trackIndex % 3) + 3) % 3
-    const targetNeedleX = -0.022 + normalized * 0.018
+    const count = Math.max(1, RADIO_TRACKS.length)
+    const idx = ((trackIndex % count) + count) % count
+    const targetNeedleX = count === 1 ? 0 : -0.022 + (idx / (count - 1)) * 0.044
     const showOutline = !menuOpen && interactive && (highlightNow || glowRef.current > 0.01)
 
     const settled = settledStateRef.current

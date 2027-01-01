@@ -6,6 +6,7 @@ import { experience, internshipWork, education } from '../../data/experience.js'
 import { certifications } from '../../data/certifications.js'
 import { CONTRIBUTION_WINDOWS } from '../../data/contributions-years.js'
 import { aiIntro, experiments } from '../../data/ai.js'
+import '../../styles/oshinagaki.css'
 
 const SNAPSHOT_CACHE_KEY = 'portfolio:contributions:v4'
 const SNAPSHOT_CACHE_TTL_MS = 15 * 60 * 1000
@@ -13,13 +14,16 @@ const LOCAL_OVERRIDES_KEY = 'portfolio:off-github-overrides:v1'
 const FLIP_DURATION_MS = 420
 const WHEEL_DEBOUNCE_MS = 260
 const SWIPE_THRESHOLD_PX = 42
+const DAY_MS = 86400000
+const HEATMAP_WEEKS = 20
+const HEATMAP_LEVEL_CLASSES = ['is-0', 'is-1', 'is-2', 'is-3', 'is-4']
 
 const SPREADS = [
-  { id: 'cover', num: '01', label: 'Cover & About', jp: '表紙・紹介' },
-  { id: 'activity', num: '02', label: 'Activity & Skills', jp: '記録・技術' },
-  { id: 'projects', num: '03', label: 'QwerNFC & Nexora', jp: '特選・制作' },
-  { id: 'craft', num: '04', label: 'Experience & Certs', jp: '経歴・資格' },
-  { id: 'order', num: '05', label: 'Order & Colophon', jp: '注文・奥付' },
+  { id: 'cover', num: '01', course: '一の膳', label: 'Cover & About', jp: '表紙・紹介' },
+  { id: 'activity', num: '02', course: '二の膳', label: 'Activity & Skills', jp: '記録・技術' },
+  { id: 'projects', num: '03', course: '三の膳', label: 'QwerNFC & Nexora', jp: '特選・制作' },
+  { id: 'craft', num: '04', course: '四の膳', label: 'Experience & Certs', jp: '経歴・資格' },
+  { id: 'order', num: '05', course: '五の膳', label: 'Order & Colophon', jp: '注文・奥付' },
 ]
 
 function isValidSnapshot(data) {
@@ -107,6 +111,54 @@ function summarizeYears(active = []) {
     .map(([year, total]) => ({ year, total }))
 }
 
+function buildRecentHeatmap(windowObj, weeksCount = HEATMAP_WEEKS) {
+  if (!windowObj?.windowEnd) return { cells: [], rangeLabel: '' }
+  const endDate = new Date(`${windowObj.windowEnd}T00:00:00Z`)
+  if (Number.isNaN(endDate.getTime())) return { cells: [], rangeLabel: '' }
+
+  const activeMap = new Map()
+  for (const entry of windowObj.active || []) {
+    if (entry?.date) activeMap.set(entry.date, entry)
+  }
+
+  const endSundayMs = endDate.getTime() - endDate.getUTCDay() * DAY_MS
+  const startMs = endSundayMs - (weeksCount - 1) * 7 * DAY_MS
+  const endMs = endDate.getTime()
+  const cells = []
+
+  for (let col = 0; col < weeksCount; col += 1) {
+    for (let row = 0; row < 7; row += 1) {
+      const cellMs = startMs + (col * 7 + row) * DAY_MS
+      const iso = new Date(cellMs).toISOString().slice(0, 10)
+      if (cellMs > endMs) {
+        cells.push({ key: iso, empty: true, stateClass: 'is-empty', title: '' })
+        continue
+      }
+      const entry = activeMap.get(iso)
+      const count = Number(entry?.count || 0)
+      const level = Math.max(0, Math.min(4, Number(entry?.level || 0)))
+      const offGithub = Boolean(entry?.offGithub)
+      const stateClass = offGithub ? 'is-off' : HEATMAP_LEVEL_CLASSES[level]
+      const title = offGithub
+        ? `${formatShortDate(iso)} — ${entry?.note || 'Off-GitHub activity'}`
+        : `${count} contribution${count === 1 ? '' : 's'} on ${formatShortDate(iso)}`
+
+      cells.push({
+        key: iso,
+        empty: false,
+        stateClass,
+        title,
+      })
+    }
+  }
+
+  const startIso = new Date(startMs).toISOString().slice(0, 10)
+  return {
+    cells,
+    rangeLabel: `${formatShortDate(startIso)} – ${formatShortDate(windowObj.windowEnd)}`,
+  }
+}
+
 function isInteractiveTarget(target) {
   return Boolean(
     target instanceof Element &&
@@ -121,7 +173,6 @@ export default memo(function PortfolioFlipbook({
   overlayRef: externalOverlayRef,
   cardRef: externalCardRef,
   onClose,
-  onSwitchToIde,
   reducedMotion = false,
 }) {
   const effectivePhase = menuPhase ?? (isOpen ? 'open' : 'closed')
@@ -141,6 +192,7 @@ export default memo(function PortfolioFlipbook({
   const suppressClickRef = useRef(false)
   const copyTimerRef = useRef(null)
   const hasHydratedContribRef = useRef(false)
+  const hasPreloadedImagesRef = useRef(false)
 
   const setOverlayNode = useCallback(
     (node) => {
@@ -269,6 +321,23 @@ export default memo(function PortfolioFlipbook({
     }
   }, [isInteractiveOpen])
 
+  // Pre-decode Spread 3 project thumbnails as soon as menu opens so flips never flash blank
+  useEffect(() => {
+    if (!isInteractiveOpen || hasPreloadedImagesRef.current) return undefined
+    hasPreloadedImagesRef.current = true
+    for (const item of projects) {
+      const src = item.cardImage || item.images?.[0]
+      if (!src) continue
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = src
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {})
+      }
+    }
+    return undefined
+  }, [isInteractiveOpen])
+
   const goToSpread = useCallback(
     (targetIdx) => {
       const next = Math.max(0, Math.min(SPREADS.length - 1, targetIdx))
@@ -328,16 +397,34 @@ export default memo(function PortfolioFlipbook({
     [goToSpread]
   )
 
-  // Wheel navigation when open (debounced so one flick = one clean turn)
+  // Wheel navigation when open (yields to inner .oshinagaki__pageScroll while scrollable)
   useEffect(() => {
     if (!isInteractiveOpen) return undefined
     const node = overlayRef.current
     if (!node) return undefined
 
     const onWheel = (e) => {
+      const verticalPrimary = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
+      const scrollHost =
+        e.target instanceof Element ? e.target.closest('.oshinagaki__pageScroll') : null
+
+      if (
+        verticalPrimary &&
+        scrollHost &&
+        scrollHost.scrollHeight > scrollHost.clientHeight + 2 &&
+        Math.abs(e.deltaY) >= 4
+      ) {
+        const canScrollDown =
+          e.deltaY > 0 &&
+          scrollHost.scrollTop + scrollHost.clientHeight < scrollHost.scrollHeight - 2
+        const canScrollUp = e.deltaY < 0 && scrollHost.scrollTop > 2
+        if (canScrollDown || canScrollUp) {
+          return
+        }
+      }
+
       e.preventDefault()
-      const delta =
-        Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      const delta = verticalPrimary ? e.deltaY : e.deltaX
       if (Math.abs(delta) < 4) return
 
       const now = performance.now()
@@ -433,9 +520,12 @@ export default memo(function PortfolioFlipbook({
     [contribWindow]
   )
 
-  if (!shouldRender) return null
+  const recentHeatmap = useMemo(
+    () => buildRecentHeatmap(contribWindow, HEATMAP_WEEKS),
+    [contribWindow]
+  )
 
-  const spread3Eager = spreadIndex === 2 || flipState?.to === 2
+  if (!shouldRender) return null
 
   const activeDotIndex = flipState ? flipState.to : spreadIndex
   const underLeftIdx = flipState
@@ -493,33 +583,43 @@ export default memo(function PortfolioFlipbook({
     switch (idx) {
       case 0:
         return (
-          <div className="flipbook__pageInner flipbook__coverPlate">
-            <div className="flipbook__coverFrame">
-              <div className="flipbook__coverTop">
-                <span className="flipbook__jpLabel" lang="ja">
-                  品書
+          <div className="oshinagaki__pageInner oshinagaki__coverInner">
+            <div className="oshinagaki__coverPlaque">
+              <div className="oshinagaki__coverTop">
+                <div className="oshinagaki__coverTag">
+                  <span className="oshinagaki__coverJp" lang="ja">
+                    お品書き
+                  </span>
+                  <span className="oshinagaki__coverBrand">SHIROGANE PORTFOLIO</span>
+                </div>
+                <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                  白銀
                 </span>
-                <span className="flipbook__coverBrand">SHIROGANE PORTFOLIO</span>
               </div>
 
-              <div className="flipbook__coverMain">
-                <h2 className="flipbook__coverName">{profile.name}</h2>
-                <p className="flipbook__coverRole">{profile.resumeHeadline}</p>
-                <p className="flipbook__coverTagline">{profile.tagline}</p>
+              <div className="oshinagaki__coverMain">
+                <span className="oshinagaki__courseJp" lang="ja">
+                  一の膳 · 献立表紙
+                </span>
+                <h2 className="oshinagaki__coverName">{profile.name}</h2>
+                <p className="oshinagaki__coverRole">{profile.resumeHeadline}</p>
+                <p className="oshinagaki__coverTagline">{profile.tagline}</p>
               </div>
 
-              <div className="flipbook__coverMeta">
-                <div className="flipbook__coverRow">
-                  <span className="flipbook__coverKey">Status</span>
-                  <span className="flipbook__coverVal">{profile.status}</span>
+              <div className="oshinagaki__coverMeta">
+                <div className="oshinagaki__coverLeader">
+                  <span className="oshinagaki__coverKey">Status</span>
+                  <span className="oshinagaki__coverDots" aria-hidden="true" />
+                  <span className="oshinagaki__coverVal">{profile.status}</span>
                 </div>
-                <div className="flipbook__coverRow">
-                  <span className="flipbook__coverKey">Location</span>
-                  <span className="flipbook__coverVal">{profile.location}</span>
+                <div className="oshinagaki__coverLeader">
+                  <span className="oshinagaki__coverKey">Location</span>
+                  <span className="oshinagaki__coverDots" aria-hidden="true" />
+                  <span className="oshinagaki__coverVal">{profile.location}</span>
                 </div>
               </div>
 
-              <div className="flipbook__coverActions">
+              <div className="oshinagaki__coverActions">
                 <a
                   className="flipbook__btn flipbook__btn--vermilion"
                   href={profile.resumeHref}
@@ -528,7 +628,9 @@ export default memo(function PortfolioFlipbook({
                 >
                   Download Resume PDF
                 </a>
-                <span className="flipbook__coverFolio">Updated {profile.resumeUpdated}</span>
+                <span className="oshinagaki__coverUpdated">
+                  Updated {profile.resumeUpdated}
+                </span>
               </div>
             </div>
           </div>
@@ -537,75 +639,127 @@ export default memo(function PortfolioFlipbook({
       case 1: {
         const accounts = contribWindow?.accounts || []
         const bestDay = contribWindow?.bestDay
+        const offGithubDays = contribWindow?.offGithubDays ?? 0
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Activity Bowl</h2>
-              <span className="flipbook__folio">
-                {contribWindow.windowStart.slice(0, 4)}–{contribWindow.windowEnd.slice(0, 4)}
-              </span>
-            </header>
-
-            <div className="flipbook__statHero">
-              <div className="flipbook__statPrimary">
-                <span className="flipbook__statBig">
-                  {Number(contribWindow.total || 0).toLocaleString('en-US')}
-                </span>
-                <span className="flipbook__statUnit">
-                  GitHub contributions · {contribWindow.activeDays} active days
-                </span>
-              </div>
-              {bestDay ? (
-                <div className="flipbook__statBest">
-                  <span className="flipbook__metaKey">Busiest day</span>
-                  <strong className="flipbook__metaStrong">
-                    {bestDay.count} on {formatShortDate(bestDay.date)}
-                  </strong>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    二の膳 · 開発記録
+                  </span>
+                  <h2 className="oshinagaki__title">Activity Bowl</h2>
                 </div>
-              ) : null}
-            </div>
-
-            <div className="flipbook__accountsGrid">
-              {accounts.map((acc) => (
-                <a
-                  key={acc.login}
-                  href={`https://github.com/${acc.login}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flipbook__accountCard"
-                  data-no-flip="true"
-                >
-                  <span className="flipbook__accountLogin">{acc.login}</span>
-                  <span className="flipbook__accountRole">{acc.label}</span>
-                  <strong className="flipbook__accountTotal">
-                    {Number(acc.total || 0).toLocaleString('en-US')}
-                  </strong>
-                </a>
-              ))}
-            </div>
-
-            <div className="flipbook__yearStrip" aria-label="Yearly contribution totals">
-              {yearTotals.map((item) => (
-                <div key={item.year} className="flipbook__yearCell">
-                  <span className="flipbook__yearLabel">{item.year}</span>
-                  <strong className="flipbook__yearVal">
-                    {item.total.toLocaleString('en-US')}
-                  </strong>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__folio">
+                    {contribWindow.windowStart.slice(0, 4)}–{contribWindow.windowEnd.slice(0, 4)}
+                  </span>
                 </div>
-              ))}
-            </div>
+              </header>
 
-            <div className="flipbook__ochreNote">
-              <div className="flipbook__ochreTop">
-                <span className="flipbook__ochreBadge">
-                  Off-GitHub · {contribWindow.offGithubDays || 16} days
-                </span>
-                <span className="flipbook__ochreTag">Verified local logs</span>
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__statHero">
+                  <div>
+                    <span className="oshinagaki__statBig">
+                      {Number(contribWindow.total || 0).toLocaleString('en-US')}
+                    </span>
+                    <span className="oshinagaki__statUnit">
+                      GitHub contributions · {contribWindow.activeDays} active days
+                    </span>
+                  </div>
+                  {bestDay ? (
+                    <div className="oshinagaki__statBest">
+                      <span className="oshinagaki__metaKey">Busiest day</span>
+                      <strong className="oshinagaki__metaStrong">
+                        {bestDay.count} on {formatShortDate(bestDay.date)}
+                      </strong>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="oshinagaki__heatmapCard">
+                  <div className="oshinagaki__heatmapHead">
+                    <span className="oshinagaki__heatmapTitle">
+                      Last {HEATMAP_WEEKS} weeks ({recentHeatmap.rangeLabel})
+                    </span>
+                    <div className="oshinagaki__heatmapLegend" aria-hidden="true">
+                      <span>Less</span>
+                      {HEATMAP_LEVEL_CLASSES.map((lvl) => (
+                        <span
+                          key={lvl}
+                          className={`oshinagaki__heatCell oshinagaki__heatCell--legend ${lvl}`}
+                        />
+                      ))}
+                      <span>More</span>
+                      <span
+                        className="oshinagaki__heatCell oshinagaki__heatCell--legend is-off"
+                        title="Off-GitHub local activity"
+                      />
+                    </div>
+                  </div>
+                  <div
+                    className="oshinagaki__heatmapGrid"
+                    role="img"
+                    aria-label={`Activity heatmap for the latest ${HEATMAP_WEEKS} weeks ending ${formatShortDate(
+                      contribWindow.windowEnd
+                    )}`}
+                  >
+                    {recentHeatmap.cells.map((cell) => (
+                      <span
+                        key={cell.key}
+                        className={`oshinagaki__heatCell ${cell.stateClass}`}
+                        title={cell.title}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="oshinagaki__accountsGrid">
+                  {accounts.map((acc) => (
+                    <a
+                      key={acc.login}
+                      href={`https://github.com/${acc.login}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="oshinagaki__accountCard"
+                      data-no-flip="true"
+                    >
+                      <span className="oshinagaki__accountLogin">{acc.login}</span>
+                      <span className="oshinagaki__accountRole">{acc.label}</span>
+                      <strong className="oshinagaki__accountTotal">
+                        {Number(acc.total || 0).toLocaleString('en-US')}
+                      </strong>
+                    </a>
+                  ))}
+                </div>
+
+                <div className="oshinagaki__yearStrip" aria-label="Yearly contribution totals">
+                  {yearTotals.map((item) => (
+                    <div key={item.year} className="oshinagaki__yearCell">
+                      <span className="oshinagaki__yearLabel">{item.year}</span>
+                      <strong className="oshinagaki__yearVal">
+                        {item.total.toLocaleString('en-US')}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="oshinagaki__chefNote">
+                  <div className="oshinagaki__chefNoteTop">
+                    <span className="oshinagaki__chefNoteLabel" lang="ja">
+                      店主の一言 · Chef&apos;s Note
+                    </span>
+                    <span className="oshinagaki__chefNoteBadge">
+                      Off-GitHub · {offGithubDays} {offGithubDays === 1 ? 'day' : 'days'}
+                    </span>
+                  </div>
+                  <p className="oshinagaki__chefNoteText">
+                    {offGithubDays} {offGithubDays === 1 ? 'day' : 'days'} of verified local
+                    QwerNFC &amp; TimeCapsule commits, UI builds, and architecture work outside
+                    public GitHub push history.
+                  </p>
+                </div>
               </div>
-              <p className="flipbook__ochreText">
-                {contribWindow.offGithubDays || 16} days of local QwerNFC &amp; TimeCapsule commits,
-                UI builds, and architecture work outside public GitHub push history.
-              </p>
             </div>
           </div>
         )
@@ -616,35 +770,51 @@ export default memo(function PortfolioFlipbook({
         const timecapsule = projectMap.get('timecapsule')
         const featured = [greview, timecapsule].filter(Boolean)
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">QwerNFC Specials</h2>
-              <span className="flipbook__folio">Featured</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    三の膳 · 特選メニュー
+                  </span>
+                  <h2 className="oshinagaki__title">Chef&apos;s Specials</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                    特選
+                  </span>
+                </div>
+              </header>
 
-            <div className="flipbook__featuredList">
-              {featured.map((proj) => (
-                <article key={proj.id} className="flipbook__featureCard">
-                  <div className="flipbook__thumbWrap">
-                    <img
-                      src={proj.cardImage || proj.images[0]}
-                      alt={`${proj.title} application showcase`}
-                      className="flipbook__thumbImg"
-                      loading={spread3Eager ? 'eager' : 'lazy'}
-                    />
-                  </div>
-                  <div className="flipbook__featureBody">
-                    <div className="flipbook__featureTop">
-                      <h3 className="flipbook__itemTitle">{proj.title}</h3>
-                      <span className="flipbook__statusBadge">{proj.status}</span>
-                    </div>
-                    <p className="flipbook__itemDesc">{proj.summary}</p>
-                    <p className="flipbook__techLine">
-                      {proj.technologies.slice(0, 5).join(' · ')}
-                    </p>
-                  </div>
-                </article>
-              ))}
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__featuredList">
+                  {featured.map((proj) => (
+                    <article key={proj.id} className="oshinagaki__featureCard">
+                      <div className="oshinagaki__thumbWrap">
+                        <img
+                          src={proj.cardImage || proj.images[0]}
+                          alt={`${proj.title} application showcase`}
+                          className="oshinagaki__thumbImg"
+                          loading="eager"
+                          decoding="async"
+                        />
+                      </div>
+                      <div className="oshinagaki__itemTop">
+                        <h3 className="oshinagaki__itemTitle">{proj.title}</h3>
+                        <span className="oshinagaki__statusBadge">{proj.status}</span>
+                      </div>
+                      <p className="oshinagaki__itemDesc">{proj.summary}</p>
+                      <div className="oshinagaki__tagRow">
+                        {proj.technologies.slice(0, 5).map((tech) => (
+                          <span key={tech} className="oshinagaki__noteTag">
+                            {tech}
+                          </span>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )
@@ -652,122 +822,149 @@ export default memo(function PortfolioFlipbook({
 
       case 3:
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Experience &amp; AI Craft</h2>
-              <span className="flipbook__folio">04</span>
-            </header>
-
-            <div className="flipbook__stackBlocks">
-              <section className="flipbook__entry">
-                <div className="flipbook__entryTop">
-                  <h3 className="flipbook__itemTitle">{experience.workplace}</h3>
-                  <span className="flipbook__statusBadge">{experience.duration}</span>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    四の膳 · 修行とAI工房
+                  </span>
+                  <h2 className="oshinagaki__title">Kitchen Service &amp; AI Lab</h2>
                 </div>
-                <p className="flipbook__itemSub">{experience.role}</p>
-                <p className="flipbook__itemDesc">
-                  Transferable habits: {experience.skills.map((s) => s.label).join(', ')}.
-                </p>
-              </section>
-
-              <section className="flipbook__entry">
-                <div className="flipbook__entryTop">
-                  <h3 className="flipbook__itemTitle">{internshipWork.title}</h3>
-                  <span className="flipbook__statusBadge">Internship</span>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__folio">04</span>
                 </div>
-                <p className="flipbook__itemDesc">
-                  Full-stack Flask platform with 3-role RBAC (Student, Supervisor, Admin), daily OJT
-                  logbooks, grading, and automated validation.
-                </p>
-              </section>
+              </header>
 
-              <section className="flipbook__aiBlock">
-                <div className="flipbook__entryTop">
-                  <h3 className="flipbook__itemTitle">{aiIntro.heading}</h3>
-                  <span className="flipbook__folio">5 experiments</span>
-                </div>
-                <ul className="flipbook__expList">
-                  {experiments.map((exp) => (
-                    <li key={exp.index} className="flipbook__expItem">
-                      <span className="flipbook__expNum">{exp.index}</span>
-                      <span className="flipbook__expTitle">{exp.title}</span>
-                      <span className="flipbook__expTags">{exp.tags.join(' / ')}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+              <div className="oshinagaki__pageScroll">
+                <section className="oshinagaki__entryCard">
+                  <div className="oshinagaki__itemTop">
+                    <h3 className="oshinagaki__itemTitle">{experience.workplace}</h3>
+                    <span className="oshinagaki__statusBadge">{experience.duration}</span>
+                  </div>
+                  <p className="oshinagaki__itemSub">{experience.role}</p>
+                  <div className="oshinagaki__tagRow">
+                    {experience.skills.map((s) => (
+                      <span key={s.label} className="oshinagaki__noteTag">
+                        {s.label}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="oshinagaki__entryCard">
+                  <div className="oshinagaki__itemTop">
+                    <h3 className="oshinagaki__itemTitle">{internshipWork.title}</h3>
+                    <span className="oshinagaki__statusBadge">Internship</span>
+                  </div>
+                  <p className="oshinagaki__itemDesc">{internshipWork.context}</p>
+                </section>
+
+                <section className="oshinagaki__entryCard">
+                  <div className="oshinagaki__itemTop">
+                    <h3 className="oshinagaki__itemTitle">{aiIntro.heading}</h3>
+                    <span className="oshinagaki__folio">5 experiments</span>
+                  </div>
+                  <ul className="oshinagaki__expList">
+                    {experiments.map((exp) => (
+                      <li key={exp.index} className="oshinagaki__expItem">
+                        <div className="oshinagaki__expRow">
+                          <span className="oshinagaki__expNum">{exp.index}</span>
+                          <span className="oshinagaki__expTitle">{exp.title}</span>
+                        </div>
+                        <div className="oshinagaki__tagRow">
+                          {exp.tags.map((tag) => (
+                            <span key={tag} className="oshinagaki__noteTag">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </div>
             </div>
           </div>
         )
 
       case 4:
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Order &amp; Contact</h2>
-              <span className="flipbook__folio">05</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    五の膳 · ご注文
+                  </span>
+                  <h2 className="oshinagaki__title">Place an Order</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__folio">05</span>
+                </div>
+              </header>
 
-            <div className="flipbook__contactStack">
-              <div className="flipbook__contactCard">
-                <span className="flipbook__metaKey">Direct email</span>
-                <a
-                  href={`mailto:${profile.email}`}
-                  className="flipbook__emailLink"
-                  data-no-flip="true"
-                >
-                  {profile.email}
-                </a>
-                <div className="flipbook__contactRow">
-                  <button
-                    type="button"
-                    className="flipbook__btn flipbook__btn--outline"
-                    onClick={handleCopyEmail}
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__contactCard">
+                  <span className="oshinagaki__metaKey">Direct email</span>
+                  <a
+                    href={`mailto:${profile.email}`}
+                    className="oshinagaki__emailLink"
                     data-no-flip="true"
                   >
-                    {copiedEmail ? 'Copied!' : 'Copy Email'}
-                  </button>
-                  <span className="flipbook__liveNote" aria-live="polite">
-                    {copiedEmail ? 'Address copied to clipboard' : 'Fastest response channel'}
-                  </span>
+                    {profile.email}
+                  </a>
+                  <div className="oshinagaki__contactRow">
+                    <button
+                      type="button"
+                      className="flipbook__btn flipbook__btn--outline"
+                      onClick={handleCopyEmail}
+                      data-no-flip="true"
+                    >
+                      {copiedEmail ? 'Copied!' : 'Copy Email'}
+                    </button>
+                    <span className="oshinagaki__liveNote" aria-live="polite">
+                      {copiedEmail ? 'Address copied to clipboard' : 'Fastest response channel'}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flipbook__contactCard">
-                <span className="flipbook__metaKey">GitHub &amp; Public Code</span>
-                <div className="flipbook__linkGroup">
+                <div className="oshinagaki__contactCard">
+                  <span className="oshinagaki__metaKey">GitHub &amp; Public Code</span>
                   <a
                     href="https://github.com/KeiShirogane1/Nexora"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flipbook__textLink"
+                    className="oshinagaki__textLink"
                     data-no-flip="true"
                   >
                     github.com/KeiShirogane1/Nexora
                   </a>
-                  <p className="flipbook__itemDesc">
+                  <p className="oshinagaki__itemDesc">
                     Accounts: KeiShirogane1 &amp; TheNFCGuy. QwerNFC repositories remain private.
                   </p>
                 </div>
-              </div>
 
-              <div className="flipbook__orderActions">
-                <a
-                  className="flipbook__btn flipbook__btn--vermilion"
-                  href={profile.resumeHref}
-                  download={profile.resumeFileName}
-                  data-no-flip="true"
-                >
-                  Download Resume PDF
-                </a>
-                <button
-                  type="button"
-                  className="flipbook__btn flipbook__btn--dark"
-                  onClick={() => onSwitchToIde?.()}
-                  data-no-flip="true"
-                >
-                  Full IDE Mode
-                </button>
+                <div className="oshinagaki__orderActions">
+                  <a
+                    className="flipbook__btn flipbook__btn--vermilion"
+                    href={profile.resumeHref}
+                    download={profile.resumeFileName}
+                    data-no-flip="true"
+                  >
+                    Download Resume PDF
+                  </a>
+                </div>
+
+                <div className="oshinagaki__chefNote">
+                  <div className="oshinagaki__chefNoteTop">
+                    <span className="oshinagaki__chefNoteLabel" lang="ja">
+                      店主の一言 · Chef&apos;s Special
+                    </span>
+                    <span className="oshinagaki__chefNoteBadge">{profile.location}</span>
+                  </div>
+                  <p className="oshinagaki__chefNoteText">{profile.status}.</p>
+                </div>
               </div>
             </div>
           </div>
@@ -782,56 +979,95 @@ export default memo(function PortfolioFlipbook({
     switch (idx) {
       case 0:
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">About the Chef</h2>
-              <span className="flipbook__folio">01</span>
-            </header>
-
-            <h3 className="flipbook__subHeading">{about.heading}</h3>
-            <p className="flipbook__leadCopy">{about.intro}</p>
-            <p className="flipbook__bodyCopy">{about.paragraphs[2]}</p>
-
-            <dl className="flipbook__factsGrid">
-              {about.facts.map((fact) => (
-                <div key={fact.label} className="flipbook__factCard">
-                  <dt className="flipbook__factLabel">{fact.label}</dt>
-                  <dd className="flipbook__factValue">{fact.value}</dd>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    一の膳 · 店主紹介
+                  </span>
+                  <h2 className="oshinagaki__title">About the Chef</h2>
                 </div>
-              ))}
-            </dl>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                    お品書き
+                  </span>
+                </div>
+              </header>
 
-            <div className="flipbook__goalsBlock">
-              <span className="flipbook__metaKey">Current focus</span>
-              <ul className="flipbook__goalsList">
-                {goals.map((goal) => (
-                  <li key={goal}>{goal}</li>
-                ))}
-              </ul>
+              <div className="oshinagaki__pageScroll">
+                <h3 className="oshinagaki__subHeading">{about.heading}</h3>
+                <p className="oshinagaki__leadCopy">{about.intro}</p>
+                <p className="oshinagaki__bodyCopy">{about.paragraphs[2]}</p>
+
+                <dl className="oshinagaki__leaderList">
+                  {about.facts.map((fact) => (
+                    <div key={fact.label} className="oshinagaki__leaderRow">
+                      <dt className="oshinagaki__leaderKey">{fact.label}</dt>
+                      <span className="oshinagaki__leaderDots" aria-hidden="true" />
+                      <dd className="oshinagaki__leaderVal">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="oshinagaki__chefNote">
+                  <div className="oshinagaki__chefNoteTop">
+                    <span className="oshinagaki__chefNoteLabel" lang="ja">
+                      店主の一言 · Current Focus
+                    </span>
+                    <span className="oshinagaki__chefNoteBadge">Open to work</span>
+                  </div>
+                  <ul className="oshinagaki__goalsList">
+                    {goals.map((goal) => (
+                      <li key={goal}>{goal}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
             </div>
           </div>
         )
 
       case 1:
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Craft &amp; Skills</h2>
-              <span className="flipbook__folio">7 stacks</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    二の膳 · 技術献立
+                  </span>
+                  <h2 className="oshinagaki__title">Craft &amp; Skills</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__folio">7 stacks</span>
+                </div>
+              </header>
 
-            <div className="flipbook__skillsGrid">
-              {skillCategories.map((cat) => (
-                <section key={cat.key} className="flipbook__skillRow">
-                  <div className="flipbook__skillHead">
-                    <span className="flipbook__skillIdx">{cat.index}</span>
-                    <h3 className="flipbook__skillTitle">{cat.title}</h3>
-                  </div>
-                  <p className="flipbook__skillTools">
-                    {cat.tools.map((t) => t.name).join(' · ')}
-                  </p>
-                </section>
-              ))}
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__skillsGrid">
+                  {skillCategories.map((cat) => (
+                    <section key={cat.key} className="oshinagaki__skillCourse">
+                      <div className="oshinagaki__skillHead">
+                        <div className="oshinagaki__skillLeft">
+                          <span className="oshinagaki__skillIdx">{cat.index}</span>
+                          <h3 className="oshinagaki__skillTitle">{cat.title}</h3>
+                        </div>
+                        <span className="oshinagaki__skillCount">
+                          {cat.tools.length} tools
+                        </span>
+                      </div>
+                      <div className="oshinagaki__tagRow">
+                        {cat.tools.map((t) => (
+                          <span key={t.name} className="oshinagaki__noteTag">
+                            {t.name}
+                          </span>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )
@@ -840,47 +1076,55 @@ export default memo(function PortfolioFlipbook({
         const showcaseIds = ['live-memories', 'qyorfoundme', 'qwernfc-music', 'nexora']
         const items = showcaseIds.map((id) => projectMap.get(id)).filter(Boolean)
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Ecosystem &amp; Nexora</h2>
-              <span className="flipbook__folio">03</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    三の膳 · 品書き一覧
+                  </span>
+                  <h2 className="oshinagaki__title">Course Lineup</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__folio">03</span>
+                </div>
+              </header>
 
-            <div className="flipbook__compactList">
-              {items.map((proj) => (
-                <article key={proj.id} className="flipbook__compactCard">
-                  <div className="flipbook__compactThumbWrap">
-                    <img
-                      src={proj.cardImage || proj.images[0]}
-                      alt={`${proj.title} preview`}
-                      className="flipbook__thumbImg"
-                      loading={spread3Eager ? 'eager' : 'lazy'}
-                    />
-                  </div>
-                  <div className="flipbook__compactBody">
-                    <div className="flipbook__featureTop">
-                      <h3 className="flipbook__itemTitle">{proj.title}</h3>
-                      <span className="flipbook__statusBadge">{proj.status}</span>
-                    </div>
-                    <p className="flipbook__itemDesc">
-                      {proj.id === 'nexora'
-                        ? 'Flask platform with 3-role RBAC & Naive Bayes ML-assisted feedback.'
-                        : proj.summary}
-                    </p>
-                    {proj.id === 'nexora' ? (
-                      <a
-                        href="https://github.com/KeiShirogane1/Nexora"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flipbook__inlineLink"
-                        data-no-flip="true"
-                      >
-                        Public Repo on GitHub
-                      </a>
-                    ) : null}
-                  </div>
-                </article>
-              ))}
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__compactList">
+                  {items.map((proj) => (
+                    <article key={proj.id} className="oshinagaki__compactCard">
+                      <div className="oshinagaki__compactThumbWrap">
+                        <img
+                          src={proj.cardImage || proj.images[0]}
+                          alt={`${proj.title} preview`}
+                          className="oshinagaki__thumbImg"
+                          loading="eager"
+                          decoding="async"
+                        />
+                      </div>
+                      <div className="oshinagaki__compactBody">
+                        <div className="oshinagaki__itemTop">
+                          <h3 className="oshinagaki__itemTitle">{proj.title}</h3>
+                          <span className="oshinagaki__statusBadge">{proj.status}</span>
+                        </div>
+                        <p className="oshinagaki__itemDesc">{proj.summary}</p>
+                        {proj.id === 'nexora' ? (
+                          <a
+                            href="https://github.com/KeiShirogane1/Nexora"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="oshinagaki__inlineLink"
+                            data-no-flip="true"
+                          >
+                            Public Repo on GitHub
+                          </a>
+                        ) : null}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )
@@ -888,83 +1132,129 @@ export default memo(function PortfolioFlipbook({
 
       case 3:
         return (
-          <div className="flipbook__pageInner">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Education &amp; Certs</h2>
-              <span className="flipbook__folio">Verified</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    四の膳 · 修業と認定
+                  </span>
+                  <h2 className="oshinagaki__title">Training &amp; Certificates</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                    認証
+                  </span>
+                </div>
+              </header>
 
-            <section className="flipbook__eduCard">
-              <div className="flipbook__entryTop">
-                <h3 className="flipbook__itemTitle">{education.degree}</h3>
-                <span className="flipbook__statusBadge">{education.standing}</span>
-              </div>
-              <p className="flipbook__itemSub">{education.school}</p>
-              <p className="flipbook__itemDesc">
-                {education.ojthours} · {education.courses.slice(0, 3).join(', ')}.
-              </p>
-            </section>
-
-            <div className="flipbook__certsList">
-              {certifications.map((cert) => (
-                <article key={cert.index} className="flipbook__certCard">
-                  <div className="flipbook__entryTop">
-                    <h3 className="flipbook__certTitle">
-                      <span className="flipbook__expNum">{cert.index}</span>
-                      {cert.title}
-                    </h3>
+              <div className="oshinagaki__pageScroll">
+                <section className="oshinagaki__entryCard">
+                  <div className="oshinagaki__itemTop">
+                    <h3 className="oshinagaki__itemTitle">{education.degree}</h3>
+                    <span className="oshinagaki__statusBadge">{education.standing}</span>
                   </div>
-                  <p className="flipbook__itemSub">{cert.issuer}</p>
-                  <p className="flipbook__certFacts">
-                    {cert.facts.map((f) => `${f.label}: ${f.value}`).join(' · ')}
-                  </p>
-                </article>
-              ))}
+                  <p className="oshinagaki__itemSub">{education.school}</p>
+                  <dl className="oshinagaki__leaderList">
+                    <div className="oshinagaki__leaderRow">
+                      <dt className="oshinagaki__leaderKey">OJT</dt>
+                      <span className="oshinagaki__leaderDots" aria-hidden="true" />
+                      <dd className="oshinagaki__leaderVal">{education.ojthours}</dd>
+                    </div>
+                  </dl>
+                  <div className="oshinagaki__tagRow">
+                    {education.courses.slice(0, 3).map((course) => (
+                      <span key={course} className="oshinagaki__noteTag">
+                        {course}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+
+                <div className="oshinagaki__certsList">
+                  {certifications.map((cert) => (
+                    <article key={cert.index} className="oshinagaki__entryCard">
+                      <h3 className="oshinagaki__certTitle">
+                        <span className="oshinagaki__expNum">{cert.index}</span>
+                        {cert.title}
+                      </h3>
+                      <p className="oshinagaki__itemSub">{cert.issuer}</p>
+                      <dl className="oshinagaki__leaderList">
+                        {cert.facts.map((fact) => (
+                          <div key={fact.label} className="oshinagaki__leaderRow">
+                            <dt className="oshinagaki__leaderKey">{fact.label}</dt>
+                            <span className="oshinagaki__leaderDots" aria-hidden="true" />
+                            <dd className="oshinagaki__leaderVal">{fact.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )
 
       case 4:
         return (
-          <div className="flipbook__pageInner flipbook__colophonPage">
-            <header className="flipbook__pageHead">
-              <h2 className="flipbook__pageTitle">Colophon</h2>
-              <span className="flipbook__folio">奥付</span>
-            </header>
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame">
+              <header className="oshinagaki__head">
+                <div className="oshinagaki__headLeft">
+                  <span className="oshinagaki__courseJp" lang="ja">
+                    五の膳 · 奥付
+                  </span>
+                  <h2 className="oshinagaki__title">Colophon</h2>
+                </div>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                    感謝
+                  </span>
+                </div>
+              </header>
 
-            <div className="flipbook__colophonHero">
-              <div className="flipbook__hanko" aria-hidden="true">
-                <span lang="ja">白銀</span>
-              </div>
-              <div className="flipbook__colophonWords">
-                <p className="flipbook__colophonJp" lang="ja">
-                  ご来訪ありがとうございます
-                </p>
-                <p className="flipbook__itemDesc">
-                  Thank you for visiting Shirogane Ramen. Jump back to any spread below.
-                </p>
+              <div className="oshinagaki__pageScroll">
+                <div className="oshinagaki__colophonHero">
+                  <div className="oshinagaki__colophonStamps" aria-hidden="true">
+                    <span className="oshinagaki__hanko oshinagaki__hanko--lg" lang="ja">
+                      白銀
+                    </span>
+                  </div>
+                  <div className="oshinagaki__compactBody">
+                    <p className="oshinagaki__colophonJp" lang="ja">
+                      ご来訪ありがとうございます
+                    </p>
+                    <p className="oshinagaki__itemDesc">
+                      Thank you for visiting Shirogane Ramen. Select any course below to revisit
+                      a spread.
+                    </p>
+                  </div>
+                </div>
+
+                <nav className="oshinagaki__quickIndex" aria-label="Quick-jump spread index">
+                  {SPREADS.map((sp, i) => (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      className={`flipbook__indexBtn${
+                        activeDotIndex === i ? ' is-active' : ''
+                      }`}
+                      onClick={() => goToSpread(i)}
+                      data-no-flip="true"
+                    >
+                      <span className="flipbook__indexNum">{sp.num}</span>
+                      <span className="flipbook__indexLabel">
+                        {sp.course} · {sp.label}
+                      </span>
+                      <span className="flipbook__indexJp" lang="ja">
+                        {sp.jp}
+                      </span>
+                    </button>
+                  ))}
+                </nav>
               </div>
             </div>
-
-            <nav className="flipbook__quickIndex" aria-label="Quick-jump spread index">
-              {SPREADS.map((sp, i) => (
-                <button
-                  key={sp.id}
-                  type="button"
-                  className={`flipbook__indexBtn${
-                    activeDotIndex === i ? ' is-active' : ''
-                  }`}
-                  onClick={() => goToSpread(i)}
-                  data-no-flip="true"
-                >
-                  <span className="flipbook__indexNum">{sp.num}</span>
-                  <span className="flipbook__indexLabel">{sp.label}</span>
-                  <span className="flipbook__indexJp" lang="ja">
-                    {sp.jp}
-                  </span>
-                </button>
-              ))}
-            </nav>
           </div>
         )
 
@@ -1088,13 +1378,6 @@ export default memo(function PortfolioFlipbook({
           </div>
 
           <div className="flipbookControls__group">
-            <button
-              type="button"
-              className="flipbookControls__btn flipbookControls__btn--accent"
-              onClick={() => onSwitchToIde?.()}
-            >
-              Full IDE Mode
-            </button>
             <button
               type="button"
               className="flipbookControls__btn flipbookControls__btn--close"

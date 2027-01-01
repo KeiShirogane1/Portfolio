@@ -11,7 +11,6 @@ function RamenLoadingScreen({
   stageLabel = 'Preparing Shirogane Ramen...',
   ready = false,
   reducedMotion = false,
-  onSkipToIde,
 }) {
   const [phase, setPhase] = useState('visible')
   const pct = Math.max(0, Math.min(100, Math.round(progress)))
@@ -324,13 +323,6 @@ function RamenLoadingScreen({
 
           <div className="ramenLoader__footer">
             <span className="ramenLoader__stage">{stageLabel}</span>
-            <button
-              type="button"
-              className="ramenLoader__skip"
-              onClick={() => onSkipToIde?.()}
-            >
-              Skip to IDE
-            </button>
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import * as THREE from 'three'
 import { computeQualityProfile, computeRamenFraming } from './constants.js'
-import { RADIO_TRACKS, createRamenAudio } from './ramenAudio.js'
+import { DEFAULT_MIXER_VOLUMES, RADIO_TRACKS, createRamenAudio } from './ramenAudio.js'
 import RamenScene from './RamenScene.jsx'
 import RamenHUD from './RamenHUD.jsx'
 import RamenLoadingScreen from './RamenLoadingScreen.jsx'
@@ -16,7 +16,7 @@ const HEAD_PITCH_MAX = THREE.MathUtils.degToRad(22)
 const LOADER_SAFETY_TIMEOUT_MS = 18000
 const PERF_BOUNDS = (refreshrate) => (refreshrate > 100 ? [48, 95] : [36, 56])
 
-export default function RamenExperience({ onSwitchToIde }) {
+export default function RamenExperience() {
   const rootRef = useRef(null)
   const canvasWrapRef = useRef(null)
   const targetProgressRef = useRef(0)
@@ -64,6 +64,7 @@ export default function RamenExperience({ onSwitchToIde }) {
     trackIndex: 0,
     track: RADIO_TRACKS[0],
     tracks: RADIO_TRACKS,
+    volumes: { ...DEFAULT_MIXER_VOLUMES },
   }))
   const [loadProgress, setLoadProgress] = useState(0)
   const [loadStageLabel, setLoadStageLabel] = useState('Warming textures & lighting...')
@@ -438,6 +439,14 @@ export default function RamenExperience({ onSwitchToIde }) {
     await audioRef.current?.toggle()
   }, [])
 
+  const handleVolumeChange = useCallback((channel, value) => {
+    audioRef.current?.setChannelVolume(channel, value)
+  }, [])
+
+  const handleUnlockAudio = useCallback(() => {
+    audioRef.current?.unlockIfGesture()
+  }, [])
+
   const handleToggleRadio = useCallback(async () => {
     await audioRef.current?.toggleRadio()
   }, [])
@@ -504,7 +513,6 @@ export default function RamenExperience({ onSwitchToIde }) {
 
   const handleEnterShop = useCallback(() => jumpToProgress(1), [jumpToProgress])
   const handleBackToShelf = useCallback(() => jumpToProgress(0), [jumpToProgress])
-  const handleSwitchToIde = useCallback(() => onSwitchToIde?.(), [onSwitchToIde])
 
   // Wheel input (non-passive so body never scrolls; explicitly ignored while menu active)
   useEffect(() => {
@@ -853,6 +861,7 @@ export default function RamenExperience({ onSwitchToIde }) {
         menuOpen={menuActive}
         soundEnabled={radioState.soundEnabled}
         radioState={radioState}
+        volumes={radioState.volumes}
         webglLost={webglLost}
         reducedMotion={reducedMotion}
         onEnterShop={handleEnterShop}
@@ -860,10 +869,11 @@ export default function RamenExperience({ onSwitchToIde }) {
         onOpenMenu={openMenu}
         onToggleMenu={toggleMenu}
         onToggleSound={handleToggleSound}
+        onVolumeChange={handleVolumeChange}
+        onUnlockAudio={handleUnlockAudio}
         onToggleRadio={handleToggleRadio}
         onNextTrack={handleNextTrack}
         onPrevTrack={handlePrevTrack}
-        onSwitchToIde={handleSwitchToIde}
         onJumpProgress={jumpToProgress}
       />
 
@@ -874,7 +884,6 @@ export default function RamenExperience({ onSwitchToIde }) {
         overlayRef={flipbookOverlayRef}
         cardRef={flipbookCardRef}
         onClose={closeMenu}
-        onSwitchToIde={onSwitchToIde}
         reducedMotion={reducedMotion}
       />
 
@@ -883,7 +892,6 @@ export default function RamenExperience({ onSwitchToIde }) {
         stageLabel={loadStageLabel}
         ready={sceneReady}
         reducedMotion={reducedMotion}
-        onSkipToIde={handleSwitchToIde}
       />
     </main>
   )
