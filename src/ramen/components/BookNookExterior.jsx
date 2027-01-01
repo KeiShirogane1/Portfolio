@@ -122,7 +122,7 @@ function mergeTransformedGeos(parts) {
   return merged
 }
 
-function BookNookExterior({ textures, reducedMotion = false }) {
+function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }) {
   const rootRef = useRef(null)
   const norenGroupRef = useRef(null)
   const norenRefs = useRef([])
@@ -368,6 +368,7 @@ function BookNookExterior({ textures, reducedMotion = false }) {
   }, [])
 
   useFrame((state, delta) => {
+    if (exteriorActiveRef && !exteriorActiveRef.current) return
     if (norenGroupRef.current && !norenGroupRef.current.visible) return
 
     const dt = Math.min(delta, 0.05)

@@ -148,8 +148,10 @@ export default memo(function ViewConeCuller({
   sceneReady = false,
   bedroomVisible = true,
   interiorVisible = true,
+  exteriorVisible = true,
   bedroomVisibleRef,
   interiorVisibleRef,
+  exteriorVisibleRef,
   introPhase = 'shelf_ready',
 }) {
   const { scene, camera } = useThree()
@@ -217,10 +219,10 @@ export default memo(function ViewConeCuller({
     }
   }, [scene])
 
-  // Mark rescan when sceneReady, bedroomVisible, or interiorVisible changes so Suspense / GLB boxes are exact
+  // Mark rescan when sceneReady, bedroomVisible, interiorVisible, or exteriorVisible changes so Suspense / GLB boxes are exact
   useEffect(() => {
     needsRescanRef.current = true
-  }, [sceneReady, bedroomVisible, interiorVisible])
+  }, [sceneReady, bedroomVisible, interiorVisible, exteriorVisible])
 
   const collectZones = () => {
     const found = []
@@ -286,6 +288,9 @@ export default memo(function ViewConeCuller({
     const isInteriorVisible = interiorVisibleRef
       ? Boolean(interiorVisibleRef.current)
       : Boolean(interiorVisible)
+    const isExteriorVisible = exteriorVisibleRef
+      ? Boolean(exteriorVisibleRef.current)
+      : Boolean(exteriorVisible)
 
     // Build padded view-cone frustum AFTER CameraRig updates camera transforms
     camera.updateMatrixWorld()
@@ -326,7 +331,19 @@ export default memo(function ViewConeCuller({
         continue
       }
 
+      if (z.category === 'exterior' && !isExteriorVisible) {
+        z.obj.visible = false
+        culled += 1
+        continue
+      }
+
       if ((z.category === 'interior' || z.category === 'shadow_guarded') && !isInteriorVisible) {
+        z.obj.visible = false
+        culled += 1
+        continue
+      }
+
+      if (z.category === 'atmosphere' && !isInteriorVisible && !isExteriorVisible) {
         z.obj.visible = false
         culled += 1
         continue

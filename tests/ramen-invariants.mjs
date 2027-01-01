@@ -784,7 +784,10 @@ async function runDesktopSuite(browser, baseUrl) {
       { timeoutMs: Math.max(40000, Math.round(10000 * simScale)), intervalMs: 50, label: 'Beat 2 intro_seated (open laptop)' }
     )
     const introSeatedPerf = await getPerfDebug(page)
-    if (introSeatedPerf && introSeatedPerf.activeLights > 6) {
+    if (!introSeatedPerf || typeof introSeatedPerf.activeLights !== 'number') {
+      fail(`window.__RAMEN_PERF_DEBUG__ missing or invalid during intro_seated: ${JSON.stringify(introSeatedPerf)}`)
+    }
+    if (introSeatedPerf.activeLights > 6) {
       fail(`Exceeded <=6 active lights during intro_seated: ${JSON.stringify(introSeatedPerf)}`)
     }
     const introSeatedStats = await sampleFrameStats(page, 1200)
@@ -800,23 +803,76 @@ async function runDesktopSuite(browser, baseUrl) {
     await page.screenshot('01b-intro-lid-closed.png')
     logPass('Captured 01b-intro-lid-closed.png (Beat 3 laptop lid closing/closed)')
 
-    // Capture 02-intro-walk.png during Beat 4 (intro_walk: scanning bookshelf)
+    // Capture 02-intro-walk.png during Beat 4 (intro_walk: standing & walking toward human-scale bookshelf + left door)
     await page.waitFor(
       () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_walk',
       { timeoutMs: Math.max(40000, Math.round(10000 * simScale)), intervalMs: 60, label: 'Beat 4 intro_walk' }
     )
-    await sleep(Math.min(12000, Math.round(1800 * simScale)))
+    await sleep(Math.min(12000, Math.round(1400 * simScale)))
+    const walkPerf = await getPerfDebug(page)
+    if (!walkPerf || typeof walkPerf.drawCalls !== 'number' || typeof walkPerf.culledCount !== 'number') {
+      fail(`window.__RAMEN_PERF_DEBUG__ missing or invalid during intro_walk: ${JSON.stringify(walkPerf)}`)
+    }
+    if (walkPerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights during intro_walk: ${JSON.stringify(walkPerf)}`)
+    }
+    if (walkPerf.culledCount <= 0) {
+      fail(`Expected culledCount > 0 during intro_walk (full-scale shop culled): ${JSON.stringify(walkPerf)}`)
+    }
+    const walkStats = await sampleFrameStats(page, 550)
     await page.screenshot('02-intro-walk.png')
-    logPass('Captured 02-intro-walk.png (Beat 4 walking & scanning bookshelf)')
+    logPass(`Captured 02-intro-walk.png (Beat 4 walk), perf=${JSON.stringify(walkPerf)}, pacing=${JSON.stringify(walkStats)}`)
 
-    // Capture 02b-intro-gaze.png during Beat 5 (intro_gaze: looking closely at miniature ramen shop)
+    // Capture 02b-intro-gaze.png during Beat 5 (intro_gaze: standing eye-level facing bookshelf & toy ramen diorama)
     await page.waitFor(
       () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_gaze',
       { timeoutMs: Math.max(60000, Math.round(14000 * simScale)), intervalMs: 60, label: 'Beat 5 intro_gaze' }
     )
-    await sleep(Math.min(10000, Math.round(900 * simScale)))
+    await sleep(Math.min(10000, Math.round(700 * simScale)))
+    const gazePerf = await getPerfDebug(page)
+    if (!gazePerf || typeof gazePerf.drawCalls !== 'number' || typeof gazePerf.culledCount !== 'number') {
+      fail(`window.__RAMEN_PERF_DEBUG__ missing or invalid during intro_gaze: ${JSON.stringify(gazePerf)}`)
+    }
+    if (gazePerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights during intro_gaze: ${JSON.stringify(gazePerf)}`)
+    }
+    if (gazePerf.culledCount <= 0) {
+      fail(`Expected culledCount > 0 during intro_gaze (full-scale shop culled): ${JSON.stringify(gazePerf)}`)
+    }
+    const gazeStats = await sampleFrameStats(page, 550)
     await page.screenshot('02b-intro-gaze.png')
-    logPass('Captured 02b-intro-gaze.png (Beat 5 looking at miniature ramen shop)')
+    logPass(`Captured 02b-intro-gaze.png (Beat 5 gaze), perf=${JSON.stringify(gazePerf)}, pacing=${JSON.stringify(gazeStats)}`)
+
+    // Start continuous rAF delta listener across Beat 5->6 eye-close swap -> shelf_ready (no screenshot interference)
+    await page.eval(() => {
+      const deltas = []
+      let prev = performance.now()
+      let active = true
+      window.__ramenSwapMonitor = {
+        stop() {
+          active = false
+          const sorted = [...deltas].sort((a, b) => a - b)
+          const avg = deltas.reduce((a, b) => a + b, 0) / Math.max(1, deltas.length)
+          const p50 = sorted[Math.floor(sorted.length * 0.5)] || 0
+          const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0
+          const maxDelta = sorted[sorted.length - 1] || 0
+          return {
+            frames: deltas.length,
+            fps: Number((1000 / Math.max(1, avg)).toFixed(1)),
+            p50Ms: Number(p50.toFixed(1)),
+            p95Ms: Number(p95.toFixed(1)),
+            maxDeltaMs: Number(maxDelta.toFixed(1)),
+          }
+        },
+      }
+      const tick = (now) => {
+        if (!active) return
+        deltas.push(now - prev)
+        prev = now
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
 
     // Wait deterministically for Beat 6 intro_shrink -> shelf_ready
     await page.waitFor(
@@ -833,10 +889,11 @@ async function runDesktopSuite(browser, baseUrl) {
       },
       { timeoutMs: Math.max(90000, Math.round(16000 * simScale)), intervalMs: 150, label: 'Beat 6 intro_shrink -> shelf_ready' }
     )
+    const swapStats = await page.eval(() => window.__ramenSwapMonitor?.stop?.() || null)
     await sleep(600)
     await assertNoBackdropFilter(page, 'desktop shelf_ready')
     await page.screenshot('03-shelf-landing.png')
-    logPass('Intro completed cleanly into shelf_ready & captured 03-shelf-landing.png')
+    logPass(`Intro completed cleanly into shelf_ready & captured 03-shelf-landing.png (swapPacing=${JSON.stringify(swapStats)})`)
 
     const shelfPerf = await getPerfDebug(page)
     if (!shelfPerf || typeof shelfPerf.drawCalls !== 'number' || typeof shelfPerf.totalZones !== 'number') {
@@ -845,8 +902,49 @@ async function runDesktopSuite(browser, baseUrl) {
     if (shelfPerf.activeLights > 6) {
       fail(`Exceeded <=6 active lights at shelf: ${JSON.stringify(shelfPerf)}`)
     }
+    if (walkPerf.drawCalls >= shelfPerf.drawCalls || gazePerf.drawCalls >= shelfPerf.drawCalls) {
+      fail(
+        `Expected intro walk/gaze drawCalls < shelfPerf.drawCalls (no full-scale shop draw-call spike): walk=${walkPerf.drawCalls}, gaze=${gazePerf.drawCalls}, shelf=${shelfPerf.drawCalls}`
+      )
+    }
     const shelfStats = await sampleFrameStats(page, 1200)
     logPass(`Shelf telemetry: ${JSON.stringify(shelfPerf)}, pacing=${JSON.stringify(shelfStats)}`)
+
+    if (process.env.USE_GPU === '1') {
+      const baselineGpuP95 = Math.max(introSeatedStats.p95Ms, shelfStats.p95Ms, 18)
+      const smoothGpuCeilingMs = Math.min(85, Math.max(50, Number((baselineGpuP95 * 2.2).toFixed(1))))
+      if (walkStats.p95Ms > smoothGpuCeilingMs) {
+        fail(
+          `GPU frame-pacing stall during intro_walk (p95Ms=${walkStats.p95Ms} > ${smoothGpuCeilingMs}ms, baseline=${baselineGpuP95}ms): ${JSON.stringify(
+            walkStats
+          )}`
+        )
+      }
+      if (gazeStats.p95Ms > smoothGpuCeilingMs) {
+        fail(
+          `GPU frame-pacing stall during intro_gaze (p95Ms=${gazeStats.p95Ms} > ${smoothGpuCeilingMs}ms, baseline=${baselineGpuP95}ms): ${JSON.stringify(
+            gazeStats
+          )}`
+        )
+      }
+      if (swapStats && swapStats.frames >= 5 && swapStats.p95Ms > smoothGpuCeilingMs) {
+        fail(
+          `GPU frame-pacing stall during Beat 6 eye-close swap (p95Ms=${swapStats.p95Ms} > ${smoothGpuCeilingMs}ms, baseline=${baselineGpuP95}ms): ${JSON.stringify(
+            swapStats
+          )}`
+        )
+      }
+      if (swapStats && swapStats.frames >= 5 && swapStats.maxDeltaMs > 250) {
+        fail(
+          `GPU single-frame stall during Beat 6 eye-close swap (maxDeltaMs=${swapStats.maxDeltaMs} > 250ms): ${JSON.stringify(
+            swapStats
+          )}`
+        )
+      }
+      logPass(
+        `GPU frame pacing smooth across intro_walk/intro_gaze/eye-close swap (ceiling=${smoothGpuCeilingMs}ms, walk=${walkStats.p95Ms}ms, gaze=${gazeStats.p95Ms}ms, swap=${swapStats?.p95Ms ?? 'n/a'}ms, maxDelta=${swapStats?.maxDeltaMs ?? 'n/a'}ms)`
+      )
+    }
 
     // Enter Shop -> Seated Counter
     const enterBtn = await findButtonRect(page, { textRegex: '^\\s*enter\\s*shop\\s*$' })
@@ -1151,22 +1249,97 @@ async function runMobileSuite(browser, baseUrl) {
     await page.goto(baseUrl)
     await waitForLoaderDone(page)
 
-    // Skip intro cleanly on mobile
-    const skipRect = await page.waitFor(
+    // Verify Skip Intro mounts on mobile and measure mobile live frame rate for Beat scaling
+    await page.waitFor(
       () => {
         for (const btn of document.querySelectorAll('button')) {
           if (/skip\s*intro/i.test(btn.textContent || '')) {
             const r = btn.getBoundingClientRect()
-            if (r.width > 0 && r.height > 0) {
-              return { x: r.left, y: r.top, width: r.width, height: r.height }
-            }
+            if (r.width > 0 && r.height > 0) return true
           }
         }
-        return null
+        return false
       },
-      { timeoutMs: 8000, intervalMs: 80, label: 'mobile Skip Intro' }
+      { timeoutMs: 8000, intervalMs: 80, label: 'mobile Skip Intro visibility' }
     )
-    await page.clickCenter(skipRect, 'Mobile Skip Intro')
+
+    const mobileFps = await page.eval(
+      () =>
+        new Promise((resolve) => {
+          let t0 = 0
+          let frames = 0
+          const tick = () => {
+            if (frames === 0) t0 = performance.now()
+            frames += 1
+            if (frames >= 6) {
+              const dtMs = Math.max(16, performance.now() - t0)
+              resolve(((frames - 1) * 1000) / dtMs)
+            } else {
+              requestAnimationFrame(tick)
+            }
+          }
+          requestAnimationFrame(tick)
+        })
+    )
+    const mobileSimScale = Math.max(1, 1 / Math.max(0.02, Math.min(1, mobileFps * 0.05)))
+
+    // Capture 02m-mobile-gaze.png during intro_gaze BEFORE clicking Skip Intro
+    await page.waitFor(
+      () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_gaze',
+      { timeoutMs: Math.max(90000, Math.round(18000 * mobileSimScale)), intervalMs: 60, label: 'mobile Beat 5 intro_gaze' }
+    )
+    await sleep(Math.min(5000, Math.round(450 * mobileSimScale)))
+
+    const mobileGazePerf = await getPerfDebug(page)
+    if (!mobileGazePerf || typeof mobileGazePerf.activeLights !== 'number') {
+      fail(`window.__RAMEN_PERF_DEBUG__ missing on mobile intro_gaze: ${JSON.stringify(mobileGazePerf)}`)
+    }
+    if (mobileGazePerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights during mobile intro_gaze: ${JSON.stringify(mobileGazePerf)}`)
+    }
+
+    const mobileGazeCheck = await page.eval(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
+      const boxes = []
+      for (const el of document.querySelectorAll('.ramenIntro button, .ramenHUD button, .ramenHUD__plaque, .ramenHUD__topRight, .ramenIntro__caption')) {
+        const style = window.getComputedStyle(el)
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) <= 0.05) continue
+        const r = el.getBoundingClientRect()
+        if (r.width <= 0 || r.height <= 0) continue
+        if (r.width >= window.innerWidth * 0.95 && r.height >= window.innerHeight * 0.95) continue
+        if (r.left < -1 || r.right > window.innerWidth + 1) {
+          return { overflow: true, outOfBounds: el.className || el.tagName, rect: { left: r.left, right: r.right } }
+        }
+        boxes.push({ el, label: el.className || el.tagName, r })
+      }
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          if (boxes[i].el.contains(boxes[j].el) || boxes[j].el.contains(boxes[i].el)) continue
+          const a = boxes[i].r
+          const b = boxes[j].r
+          const overlaps = !(a.right <= b.left + 2 || b.right <= a.left + 2 || a.bottom <= b.top + 2 || b.bottom <= a.top + 2)
+          if (overlaps) {
+            return { overflow, overlapPair: [boxes[i].label, boxes[j].label] }
+          }
+        }
+      }
+      return { overflow, overlapPair: null, checkedCount: boxes.length }
+    })
+    if (mobileGazeCheck.overflow) {
+      fail(`Horizontal overflow detected on mobile intro_gaze: ${JSON.stringify(mobileGazeCheck)}`)
+    }
+    if (mobileGazeCheck.overlapPair) {
+      fail(`HUD overlap detected on mobile intro_gaze: ${JSON.stringify(mobileGazeCheck)}`)
+    }
+    await assertNoBackdropFilter(page, 'mobile intro gaze')
+    await page.screenshot('02m-mobile-gaze.png')
+    logPass(`Captured 02m-mobile-gaze.png (zero overflow, zero HUD overlap, activeLights=${mobileGazePerf.activeLights})`)
+
+    // Skip intro cleanly on mobile if still in intro
+    const skipRect = await findButtonRect(page, { textRegex: 'skip\\s*intro' })
+    if (skipRect) {
+      await page.clickCenter(skipRect, 'Mobile Skip Intro')
+    }
     await page.waitFor(
       () => {
         const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
@@ -1176,7 +1349,7 @@ async function runMobileSuite(browser, baseUrl) {
         }
         return false
       },
-      { timeoutMs: 8000, intervalMs: 80, label: 'mobile shelf_ready' }
+      { timeoutMs: Math.max(15000, Math.round(8000 * mobileSimScale)), intervalMs: 80, label: 'mobile shelf_ready' }
     )
     await sleep(600)
 

@@ -4,7 +4,7 @@ import { useGLTF } from '@react-three/drei'
 import { SkeletonUtils } from 'three-stdlib'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
-import { BEDROOM_BOUNDS } from '../constants.js'
+import { BEDROOM_BOUNDS, INTRO_SHELF_LAYOUT } from '../constants.js'
 
 const DRACO_PATH = '/draco/'
 
@@ -879,6 +879,243 @@ function buildStaticBedroomGeometries() {
     { geo: new THREE.CylinderGeometry(0.004, 0.004, 0.125, 6), pos: [-2.16, 0.836, 5.12], rot: [0.06, 0, 0.14], color: '#d8b468' },
   ])
 
+  // Intro-only -Z front wall (z = 1.29), left-side door, human-scale 3-tier bookshelf & miniature toy ramen diorama
+  const {
+    frontWallZ,
+    doorOpeningXMin,
+    doorOpeningXMax,
+    doorOpeningTopY,
+    doorPos,
+    bookshelfPos,
+    bookshelfWidth,
+    bookshelfHeight,
+    bookshelfDepth,
+  } = INTRO_SHELF_LAYOUT
+
+  const introFrontWallPlasterGeo = mergePreparedParts([
+    // Right pier (-X side of door: x in [xMin, doorOpeningXMin])
+    makeBoxPart(
+      [doorOpeningXMin - xMin, ceilingY, 0.08],
+      [(xMin + doorOpeningXMin) * 0.5, ceilingY * 0.5, frontWallZ]
+    ),
+    // Left pier (+X side of door: x in [doorOpeningXMax, xMax])
+    makeBoxPart(
+      [xMax - doorOpeningXMax, ceilingY, 0.08],
+      [(doorOpeningXMax + xMax) * 0.5, ceilingY * 0.5, frontWallZ]
+    ),
+    // Header above door opening
+    makeBoxPart(
+      [doorOpeningXMax - doorOpeningXMin, ceilingY - doorOpeningTopY, 0.08],
+      [(doorOpeningXMin + doorOpeningXMax) * 0.5, (doorOpeningTopY + ceilingY) * 0.5, frontWallZ]
+    ),
+  ])
+
+  // Disjoint wainscoting spans outside the door architrave so zero rail/baseboard crosses Bedroom_IntroDoor
+  const introFrontWallWainscotGeo = mergePreparedParts([
+    ...buildWainscotingPartsForSpan({
+      start: xMin + 0.04,
+      end: doorOpeningXMin,
+      fixedAxis: 'z',
+      fixedCoord: frontWallZ,
+      outwardSign: 1,
+    }),
+    ...buildWainscotingPartsForSpan({
+      start: doorOpeningXMax,
+      end: xMax - 0.04,
+      fixedAxis: 'z',
+      fixedCoord: frontWallZ,
+      outwardSign: 1,
+    }),
+  ])
+
+  // Bedroom_IntroDoor (x = -1.16, z = 1.325)
+  const dx = doorPos[0]
+  const dz = doorPos[2]
+  const introDoorWoodGeo = mergePreparedParts([
+    // Outer dark walnut architrave frame
+    makeBoxPart([0.06, 2.14, 0.055], [dx - 0.45, 1.07, dz], { color: '#341f12' }),
+    makeBoxPart([0.06, 2.14, 0.055], [dx + 0.45, 1.07, dz], { color: '#341f12' }),
+    makeBoxPart([0.96, 0.08, 0.058], [dx, 2.10, dz + 0.002], { color: '#341f12' }),
+    // Floor threshold strip
+    makeBoxPart([0.88, 0.014, 0.06], [dx, 0.007, dz], { color: '#26160d' }),
+    // Recessed Shaker door leaf backing slab
+    makeBoxPart([0.84, 2.05, 0.026], [dx, 1.035, dz - 0.012], { color: '#3c2314' }),
+    // Raised Shaker stiles & rails (4-panel profile)
+    makeBoxPart([0.11, 2.05, 0.020], [dx - 0.365, 1.035, dz], { color: '#4c2e1c' }),
+    makeBoxPart([0.11, 2.05, 0.020], [dx + 0.365, 1.035, dz], { color: '#4c2e1c' }),
+    makeBoxPart([0.07, 1.84, 0.018], [dx, 1.035, dz], { color: '#4c2e1c' }),
+    makeBoxPart([0.84, 0.14, 0.020], [dx, 1.99, dz], { color: '#4c2e1c' }),
+    makeBoxPart([0.84, 0.16, 0.020], [dx, 0.98, dz], { color: '#4c2e1c' }),
+    makeBoxPart([0.84, 0.18, 0.020], [dx, 0.10, dz], { color: '#4c2e1c' }),
+  ])
+
+  const introDoorHardwareGeo = mergePreparedParts([
+    // Brushed brass lever handle + backplate rosette on right stile
+    makeBoxPart([0.036, 0.145, 0.012], [dx + 0.34, 1.01, dz + 0.015], { color: '#c89b4a' }),
+    {
+      geo: new THREE.CylinderGeometry(0.009, 0.009, 0.034, 10),
+      pos: [dx + 0.34, 1.01, dz + 0.031],
+      rot: [Math.PI / 2, 0, 0],
+      color: '#d4a654',
+    },
+    makeBoxPart([0.115, 0.016, 0.016], [dx + 0.29, 1.01, dz + 0.047], { color: '#d4a654' }),
+    makeBoxPart([0.012, 0.024, 0.008], [dx + 0.34, 0.96, dz + 0.017], { color: '#b4883a' }),
+    // Two brushed brass butt hinge plates on left stile
+    makeBoxPart([0.016, 0.085, 0.014], [dx - 0.412, 0.42, dz + 0.014], { color: '#c89b4a' }),
+    makeBoxPart([0.016, 0.085, 0.014], [dx - 0.412, 1.68, dz + 0.014], { color: '#c89b4a' }),
+  ])
+
+  // Bedroom_IntroBookshelf (x = 0.36, z = 1.50, 1.44m W x 1.86m H x 0.34m D)
+  const bx = bookshelfPos[0]
+  const bz = bookshelfPos[2]
+  const introShelfCarcassGeo = mergePreparedParts([
+    // Base plinth
+    makeBoxPart([bookshelfWidth - 0.02, 0.08, bookshelfDepth - 0.03], [bx, 0.04, bz - 0.01], { color: '#a89682' }),
+    // Left & right side panels
+    makeBoxPart([0.036, bookshelfHeight - 0.08, bookshelfDepth], [bx - bookshelfWidth * 0.5 + 0.018, 0.97, bz], { color: '#cbb9a4' }),
+    makeBoxPart([0.036, bookshelfHeight - 0.08, bookshelfDepth], [bx + bookshelfWidth * 0.5 - 0.018, 0.97, bz], { color: '#cbb9a4' }),
+    // Dark walnut backing board
+    makeBoxPart([bookshelfWidth - 0.04, bookshelfHeight - 0.08, 0.018], [bx, 0.97, bz - bookshelfDepth * 0.5 + 0.009], { color: '#7a6652' }),
+    // Bottom shelf (y = 0.08..0.11), middle divider (y = 0.62..0.65), upper divider (y = 1.19..1.22)
+    makeBoxPart([bookshelfWidth - 0.072, 0.03, bookshelfDepth - 0.02], [bx, 0.095, bz], { color: '#d4c3ae' }),
+    makeBoxPart([bookshelfWidth - 0.072, 0.03, bookshelfDepth - 0.02], [bx, 0.635, bz], { color: '#d4c3ae' }),
+    makeBoxPart([bookshelfWidth - 0.072, 0.03, bookshelfDepth - 0.02], [bx, 1.205, bz], { color: '#d4c3ae' }),
+    // Top crown cap & under-crown trim (y = 1.80..1.86)
+    makeBoxPart([bookshelfWidth + 0.04, 0.04, bookshelfDepth + 0.02], [bx, 1.84, bz + 0.005], { color: '#bfa992' }),
+    makeBoxPart([bookshelfWidth, 0.024, bookshelfDepth], [bx, 1.808, bz], { color: '#ad9780' }),
+  ])
+
+  // ~75 normal-sized books packed across Tier 1, Tier 2, and flanking Tier 3 bays
+  const introBookPalette = [
+    '#7c2b22', '#263f54', '#2e4b38', '#b8682c', '#232833',
+    '#8f3a29', '#4a3124', '#d8c5a3', '#2e4c49', '#6e2d31',
+    '#c79a4c', '#1e2c3e', '#573628', '#9c4328', '#3a4a36',
+  ]
+  const introBookParts = []
+  const introBookRand = createRng(678109)
+
+  const addNormalBook = (xPos, yBase, bw, bh, bd, col, rotZ = 0, addBand = false) => {
+    const zFront = bz + 0.145
+    const zCenter = zFront - bd * 0.5 + (introBookRand() - 0.5) * 0.014
+    const yCenter = yBase + bh * 0.5
+    introBookParts.push(
+      makeBoxPart([bw, bh, bd], [xPos, yCenter, zCenter], {
+        rot: [0, 0, rotZ],
+        color: col,
+      })
+    )
+    if (addBand) {
+      introBookParts.push(
+        makeBoxPart([bw * 0.86, 0.022, 0.006], [xPos, yBase + bh * 0.72, zCenter + bd * 0.5 + 0.002], {
+          rot: [0, 0, rotZ],
+          color: '#e5cf9e',
+        })
+      )
+    }
+  }
+
+  // Tier 1 (y = 0.11..0.62): ~28 books across full 1.36m width (x in [-0.315, +1.035])
+  let t1X = bx - 0.672
+  let t1Idx = 0
+  while (t1X < bx + 0.58 && t1Idx < 28) {
+    const bw = 0.032 + introBookRand() * 0.016
+    const bh = 0.22 + introBookRand() * 0.11
+    const bd = 0.175 + introBookRand() * 0.04
+    const col = introBookPalette[t1Idx % introBookPalette.length]
+    addNormalBook(t1X + bw * 0.5, 0.11, bw, bh, bd, col, 0, t1Idx % 3 === 0)
+    t1X += bw + 0.003
+    t1Idx += 1
+  }
+  // Small leaning pair at Tier 1 right end
+  addNormalBook(bx + 0.62, 0.11, 0.036, 0.27, 0.19, '#8f3a29', 0.16, true)
+
+  // Tier 2 (y = 0.65..1.19): ~25 upright books + 3-book horizontal stack on right = ~28 books
+  let t2X = bx - 0.672
+  let t2Idx = 0
+  while (t2X < bx + 0.36 && t2Idx < 25) {
+    const bw = 0.032 + introBookRand() * 0.016
+    const bh = 0.22 + introBookRand() * 0.12
+    const bd = 0.175 + introBookRand() * 0.04
+    const col = introBookPalette[(t2Idx + 5) % introBookPalette.length]
+    addNormalBook(t2X + bw * 0.5, 0.65, bw, bh, bd, col, 0, t2Idx % 4 === 1)
+    t2X += bw + 0.003
+    t2Idx += 1
+  }
+  // 3-book horizontal stack on Tier 2 right side
+  introBookParts.push(makeBoxPart([0.23, 0.036, 0.17], [bx + 0.53, 0.668, bz + 0.03], { color: '#263f54' }))
+  introBookParts.push(makeBoxPart([0.21, 0.032, 0.16], [bx + 0.53, 0.702, bz + 0.03], { rot: [0, 0.09, 0], color: '#7c2b22' }))
+  introBookParts.push(makeBoxPart([0.19, 0.028, 0.15], [bx + 0.53, 0.732, bz + 0.03], { rot: [0, -0.07, 0], color: '#d8c5a3' }))
+
+  // Tier 3 flanking bays (y = 1.22..1.80) leaving center x in [+0.08, +0.64] open for ToyRamenDiorama
+  let t3LX = bx - 0.672
+  let t3LIdx = 0
+  while (t3LX + 0.036 <= bx - 0.305 && t3LIdx < 9) {
+    const bw = 0.033 + introBookRand() * 0.013
+    const bh = 0.25 + introBookRand() * 0.09
+    const bd = 0.18 + introBookRand() * 0.035
+    addNormalBook(t3LX + bw * 0.5, 1.22, bw, bh, bd, introBookPalette[(t3LIdx + 2) % introBookPalette.length], 0, t3LIdx % 2 === 0)
+    t3LX += bw + 0.003
+    t3LIdx += 1
+  }
+  let t3RX = bx + 0.312
+  let t3RIdx = 0
+  while (t3RX + 0.036 <= bx + 0.672 && t3RIdx < 9) {
+    const bw = 0.033 + introBookRand() * 0.013
+    const bh = 0.25 + introBookRand() * 0.09
+    const bd = 0.18 + introBookRand() * 0.035
+    addNormalBook(t3RX + bw * 0.5, 1.22, bw, bh, bd, introBookPalette[(t3RIdx + 9) % introBookPalette.length], 0, t3RIdx % 2 === 1)
+    t3RX += bw + 0.003
+    t3RIdx += 1
+  }
+  const introShelfBooksGeo = mergePreparedParts(introBookParts)
+
+  // Miniature eye-level ToyRamenDiorama static parts (local to [0.36, 1.22, 1.50])
+  const toyDioramaWoodGeo = mergePreparedParts([
+    // Miniature cedar alcove casing (0.48m W x 0.44m H x 0.26m D)
+    makeBoxPart([0.022, 0.44, 0.26], [-0.229, 0.22, -0.01], { color: '#8c5636' }),
+    makeBoxPart([0.022, 0.44, 0.26], [0.229, 0.22, -0.01], { color: '#8c5636' }),
+    makeBoxPart([0.48, 0.024, 0.26], [0, 0.428, -0.01], { color: '#7d4b2d' }),
+    // Dark tiled miniature floor
+    makeBoxPart([0.436, 0.012, 0.25], [0, 0.006, -0.01], { color: '#2b2f38' }),
+    // Dark interior back wall & cozy wood lower wainscoting
+    makeBoxPart([0.44, 0.42, 0.016], [0, 0.21, -0.132], { color: '#2a1a12' }),
+    // Walnut lightbox bezel housing & awning roof
+    makeBoxPart([0.44, 0.11, 0.032], [0, 0.37, 0.106], { color: '#4f2c1a' }),
+    makeBoxPart([0.49, 0.012, 0.12], [0, 0.446, 0.108], { rot: [0.16, 0, 0], color: '#352b27' }),
+    // Miniature bamboo noren rod
+    {
+      geo: new THREE.CylinderGeometry(0.004, 0.004, 0.42, 8),
+      pos: [0, 0.315, 0.115],
+      rot: [0, 0, Math.PI / 2],
+      color: '#b48952',
+    },
+    // Miniature hinoki L-counter inside diorama
+    makeBoxPart([0.075, 0.11, 0.16], [0.045, 0.06, -0.02], { color: '#dfb886' }),
+    makeBoxPart([0.14, 0.014, 0.06], [0.01, 0.112, -0.085], { color: '#e6c598' }),
+    // 2 tiny red-topped stools
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.012, 8), pos: [-0.042, 0.078, -0.01], color: '#b82c1e' },
+    { geo: new THREE.CylinderGeometry(0.005, 0.006, 0.07, 6), pos: [-0.042, 0.038, -0.01], color: '#2b1d14' },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.012, 8), pos: [-0.042, 0.078, -0.065], color: '#b82c1e' },
+    { geo: new THREE.CylinderGeometry(0.005, 0.006, 0.07, 6), pos: [-0.042, 0.038, -0.065], color: '#2b1d14' },
+  ])
+
+  const toyDioramaToriiStoneGeo = mergePreparedParts([
+    // Miniature vermilion Torii gate at front (z_local = 0.145)
+    makeBoxPart([0.042, 0.024, 0.042], [-0.242, 0.012, 0.145], { color: '#646870' }),
+    makeBoxPart([0.042, 0.024, 0.042], [0.242, 0.012, 0.145], { color: '#646870' }),
+    { geo: new THREE.CylinderGeometry(0.010, 0.012, 0.45, 10), pos: [-0.242, 0.245, 0.145], color: '#b82419' },
+    { geo: new THREE.CylinderGeometry(0.010, 0.012, 0.45, 10), pos: [0.242, 0.245, 0.145], color: '#b82419' },
+    makeBoxPart([0.53, 0.018, 0.016], [0, 0.40, 0.145], { color: '#b82419' }),
+    makeBoxPart([0.58, 0.022, 0.028], [0, 0.475, 0.145], { color: '#c4281c' }),
+    makeBoxPart([0.59, 0.010, 0.032], [0, 0.488, 0.145], { color: '#221a18' }),
+    makeBoxPart([0.036, 0.044, 0.014], [0, 0.435, 0.147], { color: '#261812' }),
+    // 2 tiny stone Komainu plinth/statue silhouettes flanking Torii
+    makeBoxPart([0.046, 0.052, 0.046], [-0.266, 0.026, 0.155], { rot: [0, 0.24, 0], color: '#6a6e75' }),
+    makeBoxPart([0.034, 0.038, 0.038], [-0.266, 0.071, 0.155], { rot: [0, 0.24, 0], color: '#8a8f96' }),
+    makeBoxPart([0.046, 0.052, 0.046], [0.266, 0.026, 0.155], { rot: [0, -0.24, 0], color: '#6a6e75' }),
+    makeBoxPart([0.034, 0.038, 0.038], [0.266, 0.071, 0.155], { rot: [0, -0.24, 0], color: '#8a8f96' }),
+  ])
+
   return {
     floorGeo,
     backWallPlasterGeo,
@@ -893,6 +1130,14 @@ function buildStaticBedroomGeometries() {
     windowSillDecorGeo,
     bedSoftGeo,
     bookshelfBooksGeo,
+    introFrontWallPlasterGeo,
+    introFrontWallWainscotGeo,
+    introDoorWoodGeo,
+    introDoorHardwareGeo,
+    introShelfCarcassGeo,
+    introShelfBooksGeo,
+    toyDioramaWoodGeo,
+    toyDioramaToriiStoneGeo,
     dresserBooksGeo,
     nightstandWoodGeo,
     bedsideShadeGeo,
@@ -905,6 +1150,8 @@ function buildStaticBedroomGeometries() {
 function DarkRainyBedroom({
   textures,
   visible = true,
+  introWallVisible = true,
+  introWallGroupRef,
   reducedMotion = false,
   quality = 'high',
   lightScaleRef,
@@ -1059,7 +1306,10 @@ function DarkRainyBedroom({
 
   useFrame((_state, delta) => {
     const dt = Math.min(delta, 0.05)
-    const rootVisible = visible && rootGroupRef.current?.visible !== false
+    const rootVisible =
+      visible &&
+      rootGroupRef.current?.visible !== false &&
+      rootGroupRef.current?.parent?.visible !== false
     const scale = lightScaleRef?.current ?? 1
     const closeP = THREE.MathUtils.clamp(laptopCloseProgressRef?.current ?? 0, 0, 1)
 
@@ -1640,6 +1890,148 @@ function DarkRainyBedroom({
         {/* Accent plant on bookshelf top (y = 1.05) */}
         <group position={[bookshelfPos[0], 1.05, bookshelfPos[2]]} rotation={[0, -0.8, 0]} scale={0.32}>
           <primitive object={clonedModels.plantShelf.scene} />
+        </group>
+      </group>
+
+      {/* Intro-Only -Z Front Wall, Left-Side Bedroom Door, Human-Scale 3-Tier Bookshelf & Toy Ramen Diorama */}
+      <group ref={introWallGroupRef} name="Bedroom_IntroWallAndShelf" visible={introWallVisible}>
+        <group name="Bedroom_IntroFrontWall">
+          <mesh geometry={staticGeos.introFrontWallPlasterGeo} receiveShadow>
+            <meshStandardMaterial
+              color="#685442"
+              roughness={0.90}
+              metalness={0.02}
+              envMapIntensity={0.12}
+            />
+          </mesh>
+          <mesh geometry={staticGeos.introFrontWallWainscotGeo} receiveShadow>
+            <meshStandardMaterial
+              vertexColors
+              roughness={0.72}
+              metalness={0.04}
+              envMapIntensity={0.12}
+            />
+          </mesh>
+        </group>
+
+        <group name="Bedroom_IntroDoor">
+          <mesh geometry={staticGeos.introDoorWoodGeo} receiveShadow>
+            <meshStandardMaterial
+              vertexColors
+              roughness={0.62}
+              metalness={0.04}
+              envMapIntensity={0.14}
+            />
+          </mesh>
+          <mesh geometry={staticGeos.introDoorHardwareGeo}>
+            <meshStandardMaterial
+              vertexColors
+              roughness={0.34}
+              metalness={0.80}
+              envMapIntensity={0.28}
+            />
+          </mesh>
+        </group>
+
+        <group name="Bedroom_IntroBookshelf">
+          <mesh geometry={staticGeos.introShelfCarcassGeo} receiveShadow>
+            <meshStandardMaterial
+              map={textures?.shelfWood?.map || floorTex?.map || null}
+              normalMap={textures?.shelfWood?.normalMap || null}
+              color="#6e4429"
+              vertexColors
+              roughness={0.68}
+              metalness={0.03}
+              envMapIntensity={0.14}
+            />
+          </mesh>
+          <mesh geometry={staticGeos.introShelfBooksGeo} receiveShadow>
+            <meshStandardMaterial
+              vertexColors
+              roughness={0.76}
+              metalness={0.02}
+              envMapIntensity={0.12}
+            />
+          </mesh>
+
+          <group name="ToyRamenDiorama" position={INTRO_SHELF_LAYOUT.dioramaCenter}>
+            <mesh geometry={staticGeos.toyDioramaWoodGeo} receiveShadow>
+              <meshStandardMaterial
+                vertexColors
+                roughness={0.68}
+                metalness={0.04}
+                envMapIntensity={0.14}
+              />
+            </mesh>
+            <mesh geometry={staticGeos.toyDioramaToriiStoneGeo} receiveShadow>
+              <meshStandardMaterial
+                vertexColors
+                roughness={0.62}
+                metalness={0.04}
+                envMapIntensity={0.14}
+              />
+            </mesh>
+            {/* Warm cozy interior backdrop inside miniature shop */}
+            <mesh position={[0, 0.16, -0.118]}>
+              <planeGeometry args={[0.41, 0.28]} />
+              <meshStandardMaterial
+                color="#4a2512"
+                emissive="#cc6822"
+                emissiveIntensity={0.28}
+                roughness={0.85}
+                envMapIntensity={0.12}
+              />
+            </mesh>
+            {/* Tiny glowing red chochin lantern */}
+            <mesh position={[0.14, 0.24, 0.06]} scale={[1, 1.35, 1]}>
+              <sphereGeometry args={[0.018, 10, 8]} />
+              <meshStandardMaterial
+                color="#ff5a2a"
+                emissive="#ff4518"
+                emissiveIntensity={1.15}
+                toneMapped={false}
+              />
+            </mesh>
+            {/* Miniature backlit "シロガネ ラーメン" lightbox sign */}
+            <mesh position={[0, 0.37, 0.125]}>
+              <planeGeometry args={[0.41, 0.088]} />
+              <meshStandardMaterial
+                map={textures?.signLightbox?.map || null}
+                emissiveMap={textures?.signLightbox?.emissiveMap || null}
+                emissive="#ffe2cf"
+                emissiveIntensity={1.05}
+                roughness={0.24}
+                metalness={0.02}
+                toneMapped={false}
+              />
+            </mesh>
+            {/* 5 miniature vermilion noren curtains */}
+            {[-0.16, -0.08, 0, 0.08, 0.16].map((nx, idx) => (
+              <mesh key={nx} position={[nx, 0.278, 0.115]}>
+                <planeGeometry args={[0.074, 0.072]} />
+                <meshStandardMaterial
+                  map={textures?.norenPanels?.[idx] || null}
+                  color={textures?.norenPanels?.[idx] ? '#d8a69e' : '#9e1e16'}
+                  roughness={0.88}
+                  metalness={0.02}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            ))}
+            {/* Subtle warm additive glow halo */}
+            <mesh position={[0, 0.37, 0.152]} raycast={() => null}>
+              <planeGeometry args={[0.56, 0.28]} />
+              <meshBasicMaterial
+                map={glowTex}
+                color="#d95826"
+                transparent
+                opacity={0.11}
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          </group>
         </group>
       </group>
     </group>

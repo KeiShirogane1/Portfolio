@@ -40,6 +40,25 @@ export const BEDROOM_BOUNDS = {
   seatedLaptopLook: [-1.92, 0.94, 4.88],
 }
 
+export const INTRO_SHELF_LAYOUT = {
+  frontWallZ: 1.29,
+  doorOpeningXMin: -1.64,
+  doorOpeningXMax: -0.68,
+  doorOpeningTopY: 2.14,
+  doorPos: [-1.16, 0.0, 1.325],
+  doorWidth: 0.86,
+  doorHeight: 2.10,
+  bookshelfPos: [0.36, 0.0, 1.50],
+  bookshelfWidth: 1.44,
+  bookshelfHeight: 1.86,
+  bookshelfDepth: 0.34,
+  dioramaCenter: [0.36, 1.22, 1.50],
+  doorLeftLook: [-0.62, 1.40, 1.42],
+  shelfCenterLook: [0.36, 1.32, 1.50],
+  rightBooksLook: [0.66, 1.40, 1.50],
+  toyRamenTarget: [0.36, 1.40, 1.50],
+}
+
 export const NOOK_BOUNDS = {
   innerWidth: 2.44,
   outerWidth: 2.56,

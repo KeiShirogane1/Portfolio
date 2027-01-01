@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import {
   BEDROOM_BOUNDS,
   HEAD_YAW_MAX,
+  INTRO_SHELF_LAYOUT,
   INTRO_TIMINGS,
   NOOK_BOUNDS,
   mapProgressToSplineU,
@@ -55,16 +56,20 @@ const SEATED_GLANCE_CURVE = new THREE.CatmullRomCurve3(
   0.45
 )
 
-const STAND_POS = new THREE.Vector3(SEATED_POS.x, 1.58, SEATED_POS.z)
-const GAZE_START_POS = new THREE.Vector3(-0.32, 1.54, 2.45)
-const GAZE_END_POS = new THREE.Vector3(-0.22, 1.48, 2.15)
-const SHRINK_END_POS = new THREE.Vector3(-0.14, 1.34, 1.88)
+const STAND_POS = new THREE.Vector3(-1.04, 1.58, 4.76)
+const GAZE_START_POS = new THREE.Vector3(0.18, 1.52, 3.18)
+const GAZE_END_POS = new THREE.Vector3(0.28, 1.50, 2.86)
+const SHRINK_END_POS = new THREE.Vector3(0.32, 1.49, 2.68)
 
-const WALK_POS_CURVE = new THREE.CatmullRomCurve3(
+const GAZE_START_POS_MOBILE = new THREE.Vector3(0.22, 1.50, 3.65)
+const GAZE_END_POS_MOBILE = new THREE.Vector3(0.32, 1.48, 3.25)
+const SHRINK_END_POS_MOBILE = new THREE.Vector3(0.34, 1.47, 3.05)
+
+const WALK_POS_CURVE_DESKTOP = new THREE.CatmullRomCurve3(
   [
     STAND_POS.clone(),
-    new THREE.Vector3(-0.62, 1.57, 3.92),
-    new THREE.Vector3(-0.24, 1.55, 2.86),
+    new THREE.Vector3(-0.55, 1.57, 4.02),
+    new THREE.Vector3(-0.08, 1.54, 3.48),
     GAZE_START_POS.clone(),
   ],
   false,
@@ -72,13 +77,25 @@ const WALK_POS_CURVE = new THREE.CatmullRomCurve3(
   0.45
 )
 
-const LEFT_BOOKS_LOOK = new THREE.Vector3(-2.35, 1.68, 0.08)
-const OVERHANG_ARC_LOOK = new THREE.Vector3(0.05, 2.15, 0.12)
-const RIGHT_BOOKS_LOOK = new THREE.Vector3(2.45, 1.65, 0.08)
+const WALK_POS_CURVE_MOBILE = new THREE.CatmullRomCurve3(
+  [
+    STAND_POS.clone(),
+    new THREE.Vector3(-0.55, 1.57, 4.20),
+    new THREE.Vector3(-0.08, 1.53, 3.85),
+    GAZE_START_POS_MOBILE.clone(),
+  ],
+  false,
+  'catmullrom',
+  0.45
+)
+
+const DOOR_LEFT_LOOK = new THREE.Vector3(...INTRO_SHELF_LAYOUT.doorLeftLook)
+const SHELF_CENTER_LOOK = new THREE.Vector3(...INTRO_SHELF_LAYOUT.shelfCenterLook)
+const RIGHT_BOOKS_LOOK = new THREE.Vector3(...INTRO_SHELF_LAYOUT.rightBooksLook)
 const WALK_SCAN_CURVE = new THREE.CatmullRomCurve3(
   [
-    LEFT_BOOKS_LOOK.clone(),
-    OVERHANG_ARC_LOOK.clone(),
+    DOOR_LEFT_LOOK.clone(),
+    SHELF_CENTER_LOOK.clone(),
     RIGHT_BOOKS_LOOK.clone(),
   ],
   false,
@@ -86,7 +103,7 @@ const WALK_SCAN_CURVE = new THREE.CatmullRomCurve3(
   0.45
 )
 
-const RAMEN_SHOP_TARGET = new THREE.Vector3(0.02, 1.44, -0.18)
+const TOY_RAMEN_TARGET = new THREE.Vector3(...INTRO_SHELF_LAYOUT.toyRamenTarget)
 const INTRO_FOOTSTEP_U = [0.10, 0.26, 0.42, 0.58, 0.74, 0.90]
 
 function smoothstep01(t) {
@@ -130,6 +147,8 @@ export default memo(function CameraRig({
   introResetNonce = 0,
   bedroomLightScaleRef,
   bedroomWrapperRef,
+  introWallGroupRef,
+  warmupCameraPoseRef,
   laptopCloseProgressRef,
   laptopLookoutRef,
   onProgressSnapshot,
@@ -231,6 +250,7 @@ export default memo(function CameraRig({
         footstepIdxRef.current = 0
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
         if (bedroomWrapperRef?.current) bedroomWrapperRef.current.visible = true
+        if (introWallGroupRef?.current) introWallGroupRef.current.visible = true
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
         if (laptopLookoutRef) laptopLookoutRef.current = false
         snapToSeatedBedroom(state)
@@ -260,6 +280,7 @@ export default memo(function CameraRig({
       } else if (introPhase === 'shelf_ready') {
         onEyelidClosure?.(0)
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
+        if (introWallGroupRef?.current) introWallGroupRef.current.visible = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
         if (laptopLookoutRef) laptopLookoutRef.current = true
         if (prevPhase !== 'intro_shrink' || !shrinkHalfReportedRef.current) {
@@ -271,9 +292,28 @@ export default memo(function CameraRig({
 
     // 6-Beat 14.20s First-Person POV Opening Cinematic
     if (introPhase === 'loading') {
+      const warmupPose = warmupCameraPoseRef?.current
+      if (warmupPose) {
+        state.camera.position.set(warmupPose.pos[0], warmupPose.pos[1], warmupPose.pos[2])
+        lookCurrentRef.current.set(warmupPose.look[0], warmupPose.look[1], warmupPose.look[2])
+        state.camera.lookAt(lookCurrentRef.current)
+        if (Math.abs(state.camera.fov - warmupPose.fov) > 0.01) {
+          fovRef.current = warmupPose.fov
+          state.camera.fov = warmupPose.fov
+          state.camera.updateProjectionMatrix()
+        }
+        state.camera.updateMatrixWorld()
+        return
+      }
       state.camera.position.copy(SEATED_POS)
       lookCurrentRef.current.copy(SEATED_LAPTOP_LOOK)
       state.camera.lookAt(lookCurrentRef.current)
+      if (Math.abs(state.camera.fov - 46) > 0.01) {
+        fovRef.current = 46
+        state.camera.fov = 46
+        state.camera.updateProjectionMatrix()
+      }
+      state.camera.updateMatrixWorld()
       return
     }
 
@@ -376,24 +416,27 @@ export default memo(function CameraRig({
       return
     }
 
-    // Beat 4: Stand up (0..0.22), walk to bookshelf scanning LEFT_BOOKS -> RIGHT_BOOKS before panning to ramen shop (4.30s)
+    // Beat 4: Stand up (0..0.22), walk to bookshelf scanning left-side door -> 3-tier bookshelf -> ToyRamenDiorama (4.30s)
     if (introPhase === 'intro_walk') {
       phaseElapsedRef.current += introDt
       const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.walk, 0, 1)
       onEyelidClosure?.(0)
 
+      const isMobile = Boolean(framing?.isMobile)
+      const walkPosCurve = isMobile ? WALK_POS_CURVE_MOBILE : WALK_POS_CURVE_DESKTOP
+
       if (u < 0.22) {
         const standU = smoothstep01(u / 0.22)
         state.camera.position.lerpVectors(SEATED_POS, STAND_POS, standU)
-        SCRATCH_LOOK.lerpVectors(SEATED_LAPTOP_LOOK, LEFT_BOOKS_LOOK, standU)
-        fovRef.current = THREE.MathUtils.lerp(46, 50, standU)
+        SCRATCH_LOOK.lerpVectors(SEATED_LAPTOP_LOOK, DOOR_LEFT_LOOK, standU)
+        fovRef.current = THREE.MathUtils.lerp(46, isMobile ? 64 : 52, standU)
       } else {
         const walkU = THREE.MathUtils.clamp((u - 0.22) / 0.78, 0, 1)
         const easedWalk = smootherstep01(walkU)
-        WALK_POS_CURVE.getPoint(easedWalk, SCRATCH_POS)
+        walkPosCurve.getPoint(easedWalk, SCRATCH_POS)
         const bobEnv = Math.sin(walkU * Math.PI)
-        SCRATCH_POS.y += Math.abs(Math.sin(walkU * Math.PI * 6)) * 0.022 * bobEnv
-        SCRATCH_POS.x += Math.sin(walkU * Math.PI * 6) * 0.012 * bobEnv
+        SCRATCH_POS.y += Math.abs(Math.sin(walkU * Math.PI * 6)) * 0.020 * bobEnv
+        SCRATCH_POS.x += Math.sin(walkU * Math.PI * 6) * 0.010 * bobEnv
         state.camera.position.copy(SCRATCH_POS)
 
         while (
@@ -414,9 +457,9 @@ export default memo(function CameraRig({
           WALK_SCAN_CURVE.getPoint(scanU, SCRATCH_LOOK)
         } else {
           const panU = smootherstep01((u - 0.80) / 0.20)
-          SCRATCH_LOOK.lerpVectors(RIGHT_BOOKS_LOOK, RAMEN_SHOP_TARGET, panU)
+          SCRATCH_LOOK.lerpVectors(RIGHT_BOOKS_LOOK, TOY_RAMEN_TARGET, panU)
         }
-        fovRef.current = 50
+        fovRef.current = isMobile ? THREE.MathUtils.lerp(64, 66, walkU) : 52
       }
 
       lookCurrentRef.current.copy(SCRATCH_LOOK)
@@ -433,17 +476,23 @@ export default memo(function CameraRig({
       return
     }
 
-    // Beat 5: Settle on glowing Shirogane Ramen Shop with gentle lean-in (2.50s)
+    // Beat 5: Standing eye-level gaze facing full ToyRamenDiorama + flanking books + Tier 2 (2.50s)
     if (introPhase === 'intro_gaze') {
       phaseElapsedRef.current += introDt
       const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.gaze, 0, 1)
       onEyelidClosure?.(0)
 
+      const isMobile = Boolean(framing?.isMobile)
+      const gazeStart = isMobile ? GAZE_START_POS_MOBILE : GAZE_START_POS
+      const gazeEnd = isMobile ? GAZE_END_POS_MOBILE : GAZE_END_POS
+
       const easeU = smootherstep01(u)
-      state.camera.position.lerpVectors(GAZE_START_POS, GAZE_END_POS, easeU)
-      lookCurrentRef.current.copy(RAMEN_SHOP_TARGET)
+      state.camera.position.lerpVectors(gazeStart, gazeEnd, easeU)
+      lookCurrentRef.current.copy(TOY_RAMEN_TARGET)
       state.camera.lookAt(lookCurrentRef.current)
-      fovRef.current = THREE.MathUtils.lerp(50, 45, easeU)
+      fovRef.current = isMobile
+        ? THREE.MathUtils.lerp(66, 64, easeU)
+        : THREE.MathUtils.lerp(52, 48, easeU)
       if (Math.abs(state.camera.fov - fovRef.current) > 0.01) {
         state.camera.fov = fovRef.current
         state.camera.updateProjectionMatrix()
@@ -456,27 +505,33 @@ export default memo(function CameraRig({
       return
     }
 
-    // Beat 6: Lean in, close eyelids, snap to shelf progress = 0 at midpoint, reopen into shelf_ready (1.20s)
+    // Beat 6: Stand facing shelf, close eyes smoothly, swap to unobstructed full-scale ramen shop at u=0.50, reopen (1.20s)
     if (introPhase === 'intro_shrink') {
       phaseElapsedRef.current += introDt
       const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.shrink, 0, 1)
 
+      const isMobile = Boolean(framing?.isMobile)
+      const gazeEnd = isMobile ? GAZE_END_POS_MOBILE : GAZE_END_POS
+      const shrinkEnd = isMobile ? SHRINK_END_POS_MOBILE : SHRINK_END_POS
+
       if (u < 0.50) {
         const subU = smoothstep01(u / 0.50)
         if (bedroomLightScaleRef) {
-          bedroomLightScaleRef.current = 1 - subU
+          bedroomLightScaleRef.current = 1 - 0.25 * subU
         }
-        SCRATCH_POS.lerpVectors(GAZE_END_POS, SHRINK_END_POS, subU)
+        SCRATCH_POS.lerpVectors(gazeEnd, shrinkEnd, subU)
         state.camera.position.copy(SCRATCH_POS)
-        lookCurrentRef.current.copy(RAMEN_SHOP_TARGET)
+        lookCurrentRef.current.copy(TOY_RAMEN_TARGET)
         state.camera.lookAt(lookCurrentRef.current)
-        state.camera.rotation.z = Math.sin(u * Math.PI * 2) * 0.012
-        fovRef.current = 45 + 9 * Math.sin(subU * Math.PI * 0.85)
+        state.camera.rotation.z = 0
+        fovRef.current = isMobile
+          ? THREE.MathUtils.lerp(64, 66, subU)
+          : THREE.MathUtils.lerp(48, 50, subU)
         state.camera.fov = fovRef.current
         state.camera.updateProjectionMatrix()
 
         const closeU =
-          u < 0.18 ? 0 : u >= 0.48 ? 1 : smoothstep01((u - 0.18) / (0.48 - 0.18))
+          u < 0.14 ? 0 : u >= 0.48 ? 1 : smoothstep01((u - 0.14) / (0.48 - 0.14))
         onEyelidClosure?.(closeU)
       } else {
         if (!shrinkHalfReportedRef.current) {
@@ -486,6 +541,9 @@ export default memo(function CameraRig({
           }
           if (bedroomWrapperRef?.current) {
             bedroomWrapperRef.current.visible = false
+          }
+          if (introWallGroupRef?.current) {
+            introWallGroupRef.current.visible = false
           }
           if (laptopCloseProgressRef) {
             laptopCloseProgressRef.current = 0

@@ -655,7 +655,7 @@ function createRainSeeds() {
   return seeds
 }
 
-function AnimeAtmosphere({ reducedMotion = false, quality }) {
+function AnimeAtmosphere({ reducedMotion = false, quality, exteriorActiveRef }) {
   const rootRef = useRef(null)
   const ivyRef = useRef(null)
   const petalsRef = useRef(null)
@@ -841,6 +841,8 @@ function AnimeAtmosphere({ reducedMotion = false, quality }) {
   }, [])
 
   useFrame((state, delta) => {
+    if (exteriorActiveRef && !exteriorActiveRef.current) return
+    if (rootRef.current && !rootRef.current.visible) return
     const dt = Math.min(delta, 0.05)
     if (!reducedMotion) {
       simTimeRef.current += dt
