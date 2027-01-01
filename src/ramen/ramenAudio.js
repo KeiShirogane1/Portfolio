@@ -1173,6 +1173,43 @@ export function createRamenAudio() {
     )
   }
 
+  function playLaptopClose() {
+    if (disposed || !enabled || !ctx || ctx.state !== 'running') return
+    const targetBus = uiSfxGain || ambienceBusGain
+    if (!targetBus) return
+    const now = ctx.currentTime
+
+    // Soft cushioned lid contact thud
+    const osc = ctx.createOscillator()
+    const oscGain = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(240, now)
+    osc.frequency.exponentialRampToValueAtTime(78, now + 0.055)
+    oscGain.gain.setValueAtTime(0.0001, now)
+    oscGain.gain.linearRampToValueAtTime(0.055, now + 0.006)
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065)
+    osc.connect(oscGain)
+    oscGain.connect(targetBus)
+    osc.start(now)
+    osc.stop(now + 0.075)
+
+    // Subtle mechanical latch click
+    const noiseSrc = ctx.createBufferSource()
+    noiseSrc.buffer = getOrCreateNoiseBuffer(ctx)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(1450, now)
+    bp.Q.value = 2.4
+    const nGain = ctx.createGain()
+    nGain.gain.setValueAtTime(0.0001, now)
+    nGain.gain.linearRampToValueAtTime(0.042, now + 0.004)
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038)
+    noiseSrc.connect(bp)
+    bp.connect(nGain)
+    nGain.connect(targetBus)
+    noiseSrc.start(now, Math.random() * 0.4, 0.045)
+  }
+
   function setChefStirring(stirring) {
     const next = Boolean(stirring)
     if (chefStirring === next) return
@@ -1407,6 +1444,7 @@ export function createRamenAudio() {
     setSceneProgress,
     playCompanionSfx,
     playIntroFootstep,
+    playLaptopClose,
     toggleRadio,
     nextTrack,
     prevTrack,

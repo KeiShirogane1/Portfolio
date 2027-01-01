@@ -186,6 +186,17 @@ async function runStaticChecks() {
   }
   logPass(`Zero backdrop-filter / -webkit-backdrop-filter in ramen.css & oshinagaki.css`)
 
+    // 1d2. Verify INTRO_TIMINGS total duration is smoothly within 12s..15s
+  const constantsText = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'ramen', 'constants.js'), 'utf8')
+  const timingBlock = constantsText.match(/export\s+const\s+INTRO_TIMINGS\s*=\s*\{([\s\S]*?)\}/)
+  if (!timingBlock) fail('Missing INTRO_TIMINGS in src/ramen/constants.js')
+  const timingNums = [...timingBlock[1].matchAll(/:\s*([\d.]+)/g)].map((m) => Number(m[1]))
+  const totalIntroSec = timingNums.reduce((a, b) => a + b, 0)
+  if (totalIntroSec < 12 || totalIntroSec > 15) {
+    fail(`INTRO_TIMINGS total duration ${totalIntroSec.toFixed(2)}s outside 12s..15s target`)
+  }
+  logPass(`INTRO_TIMINGS total duration = ${totalIntroSec.toFixed(2)}s (within 12s..15s)`)
+
   // 1e. Production build
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
   const buildRes = await runCommand(npmCmd, ['run', 'build'], { shell: process.platform === 'win32' })
@@ -551,17 +562,23 @@ async function launchHeadlessChrome() {
     fail(`Chrome executable not found at ${CHROME_PATH}`)
   }
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ramen-qa-chrome-'))
+  const useGpu = process.env.USE_GPU === '1'
+  const glFlags = useGpu
+    ? ['--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist']
+    : [
+        '--disable-gpu-sandbox',
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-webgl',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+      ]
   const proc = spawn(
     CHROME_PATH,
     [
       '--headless=new',
       '--no-sandbox',
-      '--disable-gpu-sandbox',
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-webgl',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
+      ...glFlags,
       '--autoplay-policy=no-user-gesture-required',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
@@ -679,6 +696,37 @@ async function getPerfDebug(page) {
   return page.eval(() => window.__RAMEN_PERF_DEBUG__ || null)
 }
 
+async function sampleFrameStats(page, windowMs = 1500) {
+  return page.eval(
+    (ms) =>
+      new Promise((resolve) => {
+        const deltas = []
+        let prev = performance.now()
+        const tEnd = prev + ms
+        const step = (now) => {
+          deltas.push(now - prev)
+          prev = now
+          if (now < tEnd && deltas.length < 180) {
+            requestAnimationFrame(step)
+          } else {
+            const sorted = [...deltas].sort((a, b) => a - b)
+            const avg = deltas.reduce((a, b) => a + b, 0) / Math.max(1, deltas.length)
+            const p50 = sorted[Math.floor(sorted.length * 0.5)] || 0
+            const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 0
+            resolve({
+              frames: deltas.length,
+              fps: Number((1000 / Math.max(1, avg)).toFixed(1)),
+              p50Ms: Number(p50.toFixed(1)),
+              p95Ms: Number(p95.toFixed(1)),
+            })
+          }
+        }
+        requestAnimationFrame(step)
+      }),
+    windowMs
+  )
+}
+
 async function runDesktopSuite(browser, baseUrl) {
   logSection('2. Desktop Live WebGL QA (1440x900)')
   const page = await browser.newPage({ width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 })
@@ -706,17 +754,20 @@ async function runDesktopSuite(browser, baseUrl) {
       { timeoutMs: 10000, intervalMs: 80, label: 'Skip Intro visibility during opening cinematic' }
     )
 
-    // Measure live WebGL frame rate (SwiftShader CPU vs GPU) so intro/camera waits scale cleanly
+    // Measure live WebGL frame rate (SwiftShader CPU vs GPU), discarding 1st warmup frame
     const measuredFps = await page.eval(
       () =>
         new Promise((resolve) => {
-          const t0 = performance.now()
+          let t0 = 0
           let frames = 0
           const tick = () => {
+            if (frames === 0) {
+              t0 = performance.now()
+            }
             frames += 1
-            if (frames >= 4) {
+            if (frames >= 6) {
               const dtMs = Math.max(16, performance.now() - t0)
-              resolve((frames * 1000) / dtMs)
+              resolve(((frames - 1) * 1000) / dtMs)
             } else {
               requestAnimationFrame(tick)
             }
@@ -727,32 +778,47 @@ async function runDesktopSuite(browser, baseUrl) {
     const simScale = Math.max(1, 1 / Math.max(0.02, Math.min(1, measuredFps * 0.05)))
     logPass(`Live WebGL rate ~${measuredFps.toFixed(1)} FPS (simScale=${simScale.toFixed(1)}x)`)
 
-    // Capture 01-intro-laptop.png as eyelids open onto the glowing Windows desktop laptop
+    // Capture 01-intro-laptop.png during Beat 2 (intro_seated: admiring glowing Windows 11 laptop)
     await page.waitFor(
-      () => {
-        const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
-        if (phase === 'intro_seated') return true
-        if (phase === 'intro_blink') {
-          const lid = document.querySelector('.ramenIntro__eyelid--top')
-          const m = (lid?.style?.transform || '').match(/scaleY\(([\d.]+)\)/)
-          return m ? Number(m[1]) <= 0.48 : false
-        }
-        return false
-      },
-      { timeoutMs: Math.max(30000, Math.round(8000 * simScale)), intervalMs: 50, label: 'laptop view during intro_blink/intro_seated' }
+      () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_seated',
+      { timeoutMs: Math.max(40000, Math.round(10000 * simScale)), intervalMs: 50, label: 'Beat 2 intro_seated (open laptop)' }
     )
+    const introSeatedPerf = await getPerfDebug(page)
+    if (introSeatedPerf && introSeatedPerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights during intro_seated: ${JSON.stringify(introSeatedPerf)}`)
+    }
+    const introSeatedStats = await sampleFrameStats(page, 1200)
     await page.screenshot('01-intro-laptop.png')
-    logPass('Captured 01-intro-laptop.png during intro_blink/intro_seated')
+    logPass(`Captured 01-intro-laptop.png (Beat 2 open laptop), perf=${JSON.stringify(introSeatedPerf)}, pacing=${JSON.stringify(introSeatedStats)}`)
 
-    // Wait deterministically for intro_walk (standing up & walking across dark rainy bedroom)
+    // Capture 01b-intro-lid-closed.png near end of Beat 3 (intro_lid_close)
+    await page.waitFor(
+      () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_lid_close',
+      { timeoutMs: Math.max(45000, Math.round(12000 * simScale)), intervalMs: 60, label: 'Beat 3 intro_lid_close' }
+    )
+    await sleep(Math.min(10000, Math.round(1350 * simScale)))
+    await page.screenshot('01b-intro-lid-closed.png')
+    logPass('Captured 01b-intro-lid-closed.png (Beat 3 laptop lid closing/closed)')
+
+    // Capture 02-intro-walk.png during Beat 4 (intro_walk: scanning bookshelf)
     await page.waitFor(
       () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_walk',
-      { timeoutMs: Math.max(30000, Math.round(8000 * simScale)), intervalMs: 60, label: 'data-intro-phase === intro_walk' }
+      { timeoutMs: Math.max(40000, Math.round(10000 * simScale)), intervalMs: 60, label: 'Beat 4 intro_walk' }
     )
+    await sleep(Math.min(12000, Math.round(1800 * simScale)))
     await page.screenshot('02-intro-walk.png')
-    logPass('Captured 02-intro-walk.png during intro_walk')
+    logPass('Captured 02-intro-walk.png (Beat 4 walking & scanning bookshelf)')
 
-    // Wait deterministically for intro_shrink -> shelf_ready
+    // Capture 02b-intro-gaze.png during Beat 5 (intro_gaze: looking closely at miniature ramen shop)
+    await page.waitFor(
+      () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_gaze',
+      { timeoutMs: Math.max(60000, Math.round(14000 * simScale)), intervalMs: 60, label: 'Beat 5 intro_gaze' }
+    )
+    await sleep(Math.min(10000, Math.round(900 * simScale)))
+    await page.screenshot('02b-intro-gaze.png')
+    logPass('Captured 02b-intro-gaze.png (Beat 5 looking at miniature ramen shop)')
+
+    // Wait deterministically for Beat 6 intro_shrink -> shelf_ready
     await page.waitFor(
       () => {
         const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
@@ -765,7 +831,7 @@ async function runDesktopSuite(browser, baseUrl) {
         }
         return false
       },
-      { timeoutMs: Math.max(90000, Math.round(12000 * simScale)), intervalMs: 150, label: 'data-intro-phase === shelf_ready after intro_shrink' }
+      { timeoutMs: Math.max(90000, Math.round(16000 * simScale)), intervalMs: 150, label: 'Beat 6 intro_shrink -> shelf_ready' }
     )
     await sleep(600)
     await assertNoBackdropFilter(page, 'desktop shelf_ready')
@@ -776,7 +842,11 @@ async function runDesktopSuite(browser, baseUrl) {
     if (!shelfPerf || typeof shelfPerf.drawCalls !== 'number' || typeof shelfPerf.totalZones !== 'number') {
       fail(`window.__RAMEN_PERF_DEBUG__ missing or invalid at shelf: ${JSON.stringify(shelfPerf)}`)
     }
-    logPass(`Shelf telemetry: ${JSON.stringify(shelfPerf)}`)
+    if (shelfPerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights at shelf: ${JSON.stringify(shelfPerf)}`)
+    }
+    const shelfStats = await sampleFrameStats(page, 1200)
+    logPass(`Shelf telemetry: ${JSON.stringify(shelfPerf)}, pacing=${JSON.stringify(shelfStats)}`)
 
     // Enter Shop -> Seated Counter
     const enterBtn = await findButtonRect(page, { textRegex: '^\\s*enter\\s*shop\\s*$' })
@@ -835,7 +905,11 @@ async function runDesktopSuite(browser, baseUrl) {
     if (!seatedPerf || seatedPerf.culledCount <= 0) {
       fail(`Expected culledCount > 0 at seated counter, got ${JSON.stringify(seatedPerf)}`)
     }
-    logPass(`Seated telemetry (culling active): ${JSON.stringify(seatedPerf)}`)
+    if (seatedPerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights at seated counter: ${JSON.stringify(seatedPerf)}`)
+    }
+    const seatedStats = await sampleFrameStats(page, 1200)
+    logPass(`Seated telemetry (culling active): ${JSON.stringify(seatedPerf)}, pacing=${JSON.stringify(seatedStats)}`)
 
     // Look right toward red noren curtains / dark rainy bedroom using 'D' key (14 taps * 0.14 rad = full -105 deg clamp)
     for (let i = 0; i < 14; i++) {
@@ -850,7 +924,11 @@ async function runDesktopSuite(browser, baseUrl) {
     if (!lookoutPerf || lookoutPerf.culledCount <= 0) {
       fail(`Expected culledCount > 0 when looking out toward bedroom, got ${JSON.stringify(lookoutPerf)}`)
     }
-    logPass(`Lookout telemetry (culling active): ${JSON.stringify(lookoutPerf)}`)
+    if (lookoutPerf.activeLights > 6) {
+      fail(`Exceeded <=6 active lights during bedroom lookout: ${JSON.stringify(lookoutPerf)}`)
+    }
+    const lookoutStats = await sampleFrameStats(page, 1200)
+    logPass(`Lookout telemetry (culling active): ${JSON.stringify(lookoutPerf)}, pacing=${JSON.stringify(lookoutStats)}`)
 
     // Assert measurable draw-call reduction (>= 20% per SPEC.md § 5) across views with active culling
     const maxDraw = Math.max(shelfPerf.drawCalls, seatedPerf.drawCalls, lookoutPerf.drawCalls)

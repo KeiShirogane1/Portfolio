@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { BEDROOM_BOUNDS } from './constants.js'
@@ -29,6 +29,14 @@ const FIXED_ZONE_BOXES = {
     new THREE.Vector3(0.02, 0.85, -3.55),
     new THREE.Vector3(1.22, 1.90, -1.40)
   ),
+  VolumetricShafts: new THREE.Box3(
+    new THREE.Vector3(-2.00, 0.15, -5.50),
+    new THREE.Vector3(2.00, 3.50, 1.45)
+  ),
+  CounterRadio: new THREE.Box3(
+    new THREE.Vector3(0.10, 0.84, -2.02),
+    new THREE.Vector3(0.38, 1.12, -1.76)
+  ),
   ExteriorNightRain: new THREE.Box3(
     new THREE.Vector3(-2.50, 0.0, 0.30),
     new THREE.Vector3(2.50, 3.55, 2.70)
@@ -46,31 +54,41 @@ const FIXED_ZONE_BOXES = {
     new THREE.Vector3(1.60, 2.70, 8.40)
   ),
   Bedroom_FloorCeiling: new THREE.Box3(
-    new THREE.Vector3(-3.60, -0.05, BEDROOM_BOUNDS.zMin),
-    new THREE.Vector3(3.60, BEDROOM_BOUNDS.ceilingY + 0.05, 6.65)
+    new THREE.Vector3(-2.75, -0.05, BEDROOM_BOUNDS.zMin),
+    new THREE.Vector3(3.25, BEDROOM_BOUNDS.ceilingY + 0.05, 6.65)
   ),
   Bedroom_BackWall: new THREE.Box3(
-    new THREE.Vector3(-3.50, 0.0, 6.50),
-    new THREE.Vector3(3.50, BEDROOM_BOUNDS.ceilingY, 6.75)
+    new THREE.Vector3(-2.70, 0.0, 6.50),
+    new THREE.Vector3(3.22, BEDROOM_BOUNDS.ceilingY, 6.75)
   ),
   Bedroom_LeftWall: new THREE.Box3(
-    new THREE.Vector3(3.20, 0.0, BEDROOM_BOUNDS.zMin),
-    new THREE.Vector3(3.55, BEDROOM_BOUNDS.ceilingY, 6.65)
+    new THREE.Vector3(3.00, 0.0, BEDROOM_BOUNDS.zMin),
+    new THREE.Vector3(3.20, BEDROOM_BOUNDS.ceilingY, 6.65)
   ),
   Bedroom_RightWall: new THREE.Box3(
-    new THREE.Vector3(-3.55, 0.0, BEDROOM_BOUNDS.zMin),
-    new THREE.Vector3(-3.20, BEDROOM_BOUNDS.ceilingY, 6.65)
+    new THREE.Vector3(-2.68, 0.0, BEDROOM_BOUNDS.zMin),
+    new THREE.Vector3(-2.48, BEDROOM_BOUNDS.ceilingY, 6.65)
+  ),
+  Bedroom_PcTower: new THREE.Box3(
+    new THREE.Vector3(-2.20, 0.0, 3.65),
+    new THREE.Vector3(-1.48, 0.85, 4.35)
+  ),
+  Bedroom_Nightstand: new THREE.Box3(
+    new THREE.Vector3(1.10, 0.0, 5.55),
+    new THREE.Vector3(1.86, 0.85, 6.35)
   ),
 }
 
 // Zone registry specs: [primaryName, category, fallbackNames]
-// category: 'bedroom' | 'exterior' | 'interior' | 'shadow_guarded'
+// category: 'bedroom' | 'exterior' | 'interior' | 'shadow_guarded' | 'atmosphere'
 const ZONE_SPECS = [
-  // DarkRainyBedroom 13 child groups
+  // DarkRainyBedroom child groups
   { name: 'Bedroom_Bed', category: 'bedroom' },
   { name: 'Bedroom_Desk', category: 'bedroom' },
   { name: 'Bedroom_Chair', category: 'bedroom' },
   { name: 'Bedroom_Laptop', category: 'bedroom' },
+  { name: 'Bedroom_PcTower', category: 'bedroom' },
+  { name: 'Bedroom_Nightstand', category: 'bedroom' },
   { name: 'Bedroom_Dresser', category: 'bedroom' },
   { name: 'Bedroom_Bookshelf', category: 'bedroom' },
   { name: 'Bedroom_Lamp', category: 'bedroom' },
@@ -94,12 +112,14 @@ const ZONE_SPECS = [
   { name: 'ExteriorNightRain', category: 'exterior' },
   { name: 'SakuraPetals', category: 'exterior' },
   { name: 'MidnightTokyoMatteBackdrop', category: 'exterior', isBackdrop: true },
+  { name: 'VolumetricShafts', category: 'atmosphere' },
 
   // Interior sub-zones & companions
   { name: 'KomodaruAndDarumaCorner', category: 'interior' },
   { name: 'SakeDisplayShelf', category: 'interior' },
   { name: 'KitchenPrepShelf', category: 'interior' },
   { name: 'SteamWisps', category: 'interior' },
+  { name: 'CounterRadio', category: 'interior' },
   { name: 'ShibaRonin', category: 'interior', fallbacks: ['Companion_ShibaRonin'] },
   { name: 'LunaCat', category: 'interior', fallbacks: ['Companion_LunaCat'] },
   { name: 'DianaCat', category: 'interior', fallbacks: ['Companion_DianaCat'] },
@@ -124,20 +144,35 @@ function computePaddedBox(obj, name) {
   return box.expandByScalar(BOX_PAD_METERS)
 }
 
-export default function ViewConeCuller({ sceneReady = false, bedroomVisible = true }) {
+export default memo(function ViewConeCuller({
+  sceneReady = false,
+  bedroomVisible = true,
+  interiorVisible = true,
+  bedroomVisibleRef,
+  interiorVisibleRef,
+  introPhase = 'shelf_ready',
+}) {
   const { scene, camera } = useThree()
   const zonesRef = useRef([])
+  const lightsRef = useRef([])
   const cameraRef = useRef(camera)
+  const introPhaseRef = useRef(introPhase)
   const telemetryRef = useRef({
     drawCalls: 0,
+    triangles: 0,
     culledCount: 0,
     totalZones: 0,
+    activeLights: 0,
   })
   const needsRescanRef = useRef(true)
 
   useEffect(() => {
     cameraRef.current = camera
   }, [camera])
+
+  useEffect(() => {
+    introPhaseRef.current = introPhase
+  }, [introPhase])
 
   // Expose lightweight read-only performance telemetry getter on window (zero UI overlay)
   useEffect(() => {
@@ -148,8 +183,11 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
       get() {
         return {
           drawCalls: telemetry.drawCalls,
+          triangles: telemetry.triangles,
           culledCount: telemetry.culledCount,
           totalZones: telemetry.totalZones,
+          activeLights: telemetry.activeLights,
+          introPhase: introPhaseRef.current,
         }
       },
     })
@@ -168,6 +206,7 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
     scene.onAfterRender = (renderer, renderedScene, renderedCam, ...rest) => {
       if (renderedCam === cameraRef.current) {
         telemetryRef.current.drawCalls = renderer?.info?.render?.calls ?? 0
+        telemetryRef.current.triangles = renderer?.info?.render?.triangles ?? 0
       }
       if (typeof prevOnAfterRender === 'function') {
         prevOnAfterRender.call(scene, renderer, renderedScene, renderedCam, ...rest)
@@ -178,10 +217,10 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
     }
   }, [scene])
 
-  // Mark rescan when sceneReady or bedroomVisible changes so Suspense / GLB boxes are exact
+  // Mark rescan when sceneReady, bedroomVisible, or interiorVisible changes so Suspense / GLB boxes are exact
   useEffect(() => {
     needsRescanRef.current = true
-  }, [sceneReady, bedroomVisible])
+  }, [sceneReady, bedroomVisible, interiorVisible])
 
   const collectZones = () => {
     const found = []
@@ -206,7 +245,12 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
         box,
       })
     }
+    const lights = []
+    scene.traverse((obj) => {
+      if (obj.isLight) lights.push(obj)
+    })
     zonesRef.current = found
+    lightsRef.current = lights
     telemetryRef.current.totalZones = found.length
     needsRescanRef.current = false
   }
@@ -215,6 +259,15 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
     if (needsRescanRef.current || zonesRef.current.length === 0) {
       collectZones()
     }
+
+    const lights = lightsRef.current
+    let activeLightCount = 0
+    for (let i = 0; i < lights.length; i += 1) {
+      if (lights[i].visible && lights[i].intensity > 0.001) {
+        activeLightCount += 1
+      }
+    }
+    telemetryRef.current.activeLights = activeLightCount
 
     const zones = zonesRef.current
 
@@ -226,6 +279,13 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
       telemetryRef.current.culledCount = 0
       return
     }
+
+    const isBedroomVisible = bedroomVisibleRef
+      ? Boolean(bedroomVisibleRef.current)
+      : Boolean(bedroomVisible)
+    const isInteriorVisible = interiorVisibleRef
+      ? Boolean(interiorVisibleRef.current)
+      : Boolean(interiorVisible)
 
     // Build padded view-cone frustum AFTER CameraRig updates camera transforms
     camera.updateMatrixWorld()
@@ -252,16 +312,22 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
       doorwayVisible = SCRATCH_FRUSTUM.intersectsBox(SCRATCH_BOX)
     }
 
-    // Shadow Integrity Guard (SPEC.md § 5):
+    // Shadow Integrity Guard:
     // Keep RamenChef, CounterMenu, CounterStools exempt while inside shop looking toward kitchen/counter.
     // Allow culling them when turned away looking out at the bedroom (lookDir.z >= 0.35).
-    const shadowGuardExempt = camZ < 0.2 && SCRATCH_LOOK_DIR.z < 0.35
+    const shadowGuardExempt = isInteriorVisible && camZ < 0.2 && SCRATCH_LOOK_DIR.z < 0.35
 
     let culled = 0
     for (let i = 0; i < zones.length; i += 1) {
       const z = zones[i]
 
-      if (z.category === 'bedroom' && !bedroomVisible) {
+      if (z.category === 'bedroom' && !isBedroomVisible) {
+        culled += 1
+        continue
+      }
+
+      if ((z.category === 'interior' || z.category === 'shadow_guarded') && !isInteriorVisible) {
+        z.obj.visible = false
         culled += 1
         continue
       }
@@ -284,7 +350,19 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
       }
 
       // MidnightTokyoMatteBackdrop sits behind the bookshelf (z <= 1.85); cull when inside enclosed bedroom looking away toward window
-      if (inCone && z.isBackdrop && bedroomVisible && camZ > 1.27 && SCRATCH_LOOK_DIR.z > 0.1) {
+      if (inCone && z.isBackdrop && isBedroomVisible && camZ > 1.27 && SCRATCH_LOOK_DIR.z > 0.1) {
+        inCone = false
+      }
+
+      // VolumetricShafts are not needed while inside enclosed bedroom looking away toward window
+      if (
+        inCone &&
+        z.category === 'atmosphere' &&
+        !isInteriorVisible &&
+        isBedroomVisible &&
+        camZ > 1.27 &&
+        SCRATCH_LOOK_DIR.z > 0.1
+      ) {
         inCone = false
       }
 
@@ -298,4 +376,4 @@ export default function ViewConeCuller({ sceneReady = false, bedroomVisible = tr
   }, 0)
 
   return null
-}
+})

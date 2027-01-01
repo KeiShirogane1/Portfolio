@@ -38,11 +38,10 @@ This portfolio's interactive 3D Ramen Book Nook scene uses a combination of open
   - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
   - **Modifications:** Normalized in Blender 5.3.0 to `1.02m` height (`min.y = 0`), shaded dark charcoal fabric & matte dark metal base, decimated to ~2,796 triangles, and exported with Draco compression level 6.
 
-- **Open Laptop (`public/models/bedroom-laptop.glb`)**
-  - **Original Asset:** "Classic Laptop" (`classic_laptop`) by Arrangemonk (Poly Haven)
-  - **Source URL:** https://polyhaven.com/a/classic_laptop
+- **Hinged Ultrabook Laptop (`public/models/bedroom-laptop.glb`)**
+  - **Origin:** Custom hinged ultrabook rig authored in Blender 5.3.0 (inspired by Arrangemonk's CC0 "Classic Laptop" proportions, `0.36m × 0.244m`, `min.y = 0`)
   - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-  - **Modifications:** Normalized in Blender 5.3.0 to `0.36m` width (`min.y = 0`), decimated to ~1,895 triangles, textures downscaled to `<= 512px` JPEG, exported with Draco compression level 6, and paired in-scene with a calibrated Windows Desktop screen overlay.
+  - **Details:** Built with a dedicated `Anim_Laptop_Lid` hinge pivot (`105°` open to `0°` flat closed), beveled aluminum chassis, planar-UV `Laptop_Deck` backlit keyboard/trackpad, planar-UV 16:10 `Laptop_Screen` paired with a 1024×640 Windows 11 desktop texture, exported with Draco compression level 6 (`7.5 KB`).
 
 - **Wooden Dresser (`public/models/bedroom-dresser.glb`)**
   - **Original Asset:** "Vintage Wooden Drawer 01" (`vintage_wooden_drawer_01`) by James Ray Cock (Poly Haven)

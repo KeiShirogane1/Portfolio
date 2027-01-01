@@ -157,7 +157,7 @@ function createMoteSeeds() {
   return seeds
 }
 
-function VolumetricShafts({ textures, reducedMotion = false, quality }) {
+function VolumetricShafts({ textures, reducedMotion = false, quality, interiorActiveRef }) {
   const rootRef = useRef(null)
   const motesRef = useRef(null)
   const simTimeRef = useRef(0)
@@ -254,6 +254,9 @@ function VolumetricShafts({ textures, reducedMotion = false, quality }) {
   }, [])
 
   useFrame((state, delta) => {
+    if (interiorActiveRef && !interiorActiveRef.current) return
+    if (rootRef.current && !rootRef.current.visible) return
+
     const dt = Math.min(delta, 0.05)
     if (!reducedMotion) {
       simTimeRef.current += dt

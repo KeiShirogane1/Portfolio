@@ -327,6 +327,7 @@ function RamenChefRig({
   reducedMotion,
   chefStirringRef,
   onChefEvent,
+  interiorActiveRef,
   restLadleRef,
   backRestKnifeRef,
   frontRestKnifeRef,
@@ -369,6 +370,15 @@ function RamenChefRig({
   }, [reducedMotion, chefRig])
 
   useFrame((_state, delta) => {
+    if (interiorActiveRef && !interiorActiveRef.current) {
+      wasCulledRef.current = true
+      return
+    }
+    if (chefRootRef.current && !chefRootRef.current.visible) {
+      wasCulledRef.current = true
+      return
+    }
+
     const dt = Math.min(delta, 0.05)
     const blend = 1 - Math.exp(-12 * dt)
 
@@ -757,11 +767,6 @@ function RamenChefRig({
     if (backRestKnifeRef.current) backRestKnifeRef.current.visible = !holdingBackKnife
     if (frontRestKnifeRef.current) frontRestKnifeRef.current.visible = !holdingFrontKnife
 
-    if (chefRootRef.current && !chefRootRef.current.visible) {
-      wasCulledRef.current = true
-      return
-    }
-
     const snapFromCull = wasCulledRef.current
     wasCulledRef.current = false
     const effectiveBlend = snapFromCull ? 1 : blend
@@ -857,6 +862,7 @@ const RamenChef = memo(function RamenChef({
   reducedMotion = false,
   chefStirringRef,
   onChefEvent,
+  interiorActiveRef,
 }) {
   const restLadleRef = useRef(null)
   const backRestKnifeRef = useRef(null)
@@ -1139,6 +1145,7 @@ const RamenChef = memo(function RamenChef({
         reducedMotion={reducedMotion}
         chefStirringRef={chefStirringRef}
         onChefEvent={onChefEvent}
+        interiorActiveRef={interiorActiveRef}
         restLadleRef={restLadleRef}
         backRestKnifeRef={backRestKnifeRef}
         frontRestKnifeRef={frontRestKnifeRef}

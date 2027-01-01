@@ -5,15 +5,17 @@ export const HEAD_PITCH_MIN = THREE.MathUtils.degToRad(-18)
 export const HEAD_PITCH_MAX = THREE.MathUtils.degToRad(22)
 
 export const INTRO_TIMINGS = {
-  blink: 1.35,
-  seated: 1.15,
-  walk: 2.85,
-  shrink: 2.15,
+  blink: 1.50,
+  seated: 3.00,
+  lidClose: 1.70,
+  walk: 4.30,
+  gaze: 2.50,
+  shrink: 1.20,
 }
 
 export const BEDROOM_BOUNDS = {
-  xMin: -3.45,
-  xMax: 3.45,
+  xMin: -2.58,
+  xMax: 3.10,
   zMin: 1.272,
   zMax: 6.60,
   floorY: 0.0,
@@ -24,14 +26,18 @@ export const BEDROOM_BOUNDS = {
   windowYMax: 2.38,
   windowZ: 6.60,
   deskTopY: 0.75,
-  bedPos: [2.25, 0.0, 5.15],
-  deskPos: [-2.65, 0.0, 4.55],
-  chairPos: [-1.96, 0.0, 4.55],
-  laptopPos: [-2.55, 0.75, 4.55],
-  dresserPos: [0.25, 0.0, 6.12],
+  deskPos: [-2.02, 0.0, 4.85],
+  laptopPos: [-1.90, 0.75, 4.85],
+  lampPos: [-2.00, 0.75, 5.34],
+  pcTowerPos: [-1.84, 0.0, 4.00],
+  chairPos: [-1.38, 0.0, 4.82],
   bookshelfPos: [-1.05, 0.0, 6.15],
-  lampPos: [-2.68, 0.75, 5.05],
-  plantsPos: [1.22, 0.0, 5.95],
+  dresserPos: [0.10, 0.0, 6.12],
+  plantsPos: [0.96, 0.0, 5.98],
+  nightstandPos: [1.48, 0.0, 5.95],
+  bedPos: [2.38, 0.0, 5.15],
+  seatedCamPos: [-1.14, 1.15, 4.82],
+  seatedLaptopLook: [-1.92, 0.94, 4.88],
 }
 
 export const NOOK_BOUNDS = {

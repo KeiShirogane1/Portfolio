@@ -1,10 +1,14 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
-import { MeshReflectorMaterial, useGLTF } from '@react-three/drei'
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { extend, useFrame, useThree } from '@react-three/fiber'
+import { useGLTF } from '@react-three/drei'
+import { BlurPass } from '@react-three/drei/materials/BlurPass.js'
+import { MeshReflectorMaterial as MeshReflectorMaterialImpl } from '@react-three/drei/materials/MeshReflectorMaterial.js'
 import { SkeletonUtils } from 'three-stdlib'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
 import { NOOK_BOUNDS, STALL_Z } from '../constants.js'
+
+extend({ MeshReflectorMaterialImpl })
 
 const DRACO_PATH = '/draco/'
 const DARUMA_MODEL_PATH = '/models/daruma.glb'
@@ -466,11 +470,236 @@ function DarumaDoll({ position, rotation, scale = 1 }) {
   )
 }
 
+const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMaterial(
+  {
+    mixBlur = 0,
+    mixStrength = 1,
+    resolution = 256,
+    blur = [0, 0],
+    minDepthThreshold = 0.9,
+    maxDepthThreshold = 1,
+    depthScale = 0,
+    depthToBlurRatioBias = 0.25,
+    mirror = 0,
+    distortion = 1,
+    mixContrast = 1,
+    distortionMap,
+    reflectorOffset = 0,
+    reflectorActiveRef,
+    ...props
+  },
+  ref
+) {
+  const gl = useThree((s) => s.gl)
+  const camera = useThree((s) => s.camera)
+  const scene = useThree((s) => s.scene)
+  const blurArr = Array.isArray(blur) ? blur : [blur, blur]
+  const hasBlur = blurArr[0] + blurArr[1] > 0
+  const materialRef = useRef(null)
+  useImperativeHandle(ref, () => materialRef.current, [])
+
+  const [reflectorPlane] = useState(() => new THREE.Plane())
+  const [normal] = useState(() => new THREE.Vector3())
+  const [reflectorWorldPosition] = useState(() => new THREE.Vector3())
+  const [cameraWorldPosition] = useState(() => new THREE.Vector3())
+  const [rotationMatrix] = useState(() => new THREE.Matrix4())
+  const [lookAtPosition] = useState(() => new THREE.Vector3(0, 0, -1))
+  const [clipPlane] = useState(() => new THREE.Vector4())
+  const [view] = useState(() => new THREE.Vector3())
+  const [target] = useState(() => new THREE.Vector3())
+  const [q] = useState(() => new THREE.Vector4())
+  const [textureMatrix] = useState(() => new THREE.Matrix4())
+  const [virtualCamera] = useState(() => new THREE.PerspectiveCamera())
+
+  const beforeRender = useCallback(() => {
+    const mat = materialRef.current
+    const parent = mat?.parent || mat?.__r3f?.parent
+    if (!parent) return
+    reflectorWorldPosition.setFromMatrixPosition(parent.matrixWorld)
+    cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld)
+    rotationMatrix.extractRotation(parent.matrixWorld)
+    normal.set(0, 0, 1)
+    normal.applyMatrix4(rotationMatrix)
+    reflectorWorldPosition.addScaledVector(normal, reflectorOffset)
+    view.subVectors(reflectorWorldPosition, cameraWorldPosition)
+    if (view.dot(normal) > 0) return
+    view.reflect(normal).negate()
+    view.add(reflectorWorldPosition)
+    rotationMatrix.extractRotation(camera.matrixWorld)
+    lookAtPosition.set(0, 0, -1)
+    lookAtPosition.applyMatrix4(rotationMatrix)
+    lookAtPosition.add(cameraWorldPosition)
+    target.subVectors(reflectorWorldPosition, lookAtPosition)
+    target.reflect(normal).negate()
+    target.add(reflectorWorldPosition)
+    virtualCamera.position.copy(view)
+    virtualCamera.up.set(0, 1, 0)
+    virtualCamera.up.applyMatrix4(rotationMatrix)
+    virtualCamera.up.reflect(normal)
+    virtualCamera.lookAt(target)
+    virtualCamera.far = camera.far
+    virtualCamera.updateMatrixWorld()
+    virtualCamera.projectionMatrix.copy(camera.projectionMatrix)
+
+    textureMatrix.set(
+      0.5, 0.0, 0.0, 0.5,
+      0.0, 0.5, 0.0, 0.5,
+      0.0, 0.0, 0.5, 0.5,
+      0.0, 0.0, 0.0, 1.0
+    )
+    textureMatrix.multiply(virtualCamera.projectionMatrix)
+    textureMatrix.multiply(virtualCamera.matrixWorldInverse)
+    textureMatrix.multiply(parent.matrixWorld)
+
+    reflectorPlane.setFromNormalAndCoplanarPoint(normal, reflectorWorldPosition)
+    reflectorPlane.applyMatrix4(virtualCamera.matrixWorldInverse)
+    clipPlane.set(
+      reflectorPlane.normal.x,
+      reflectorPlane.normal.y,
+      reflectorPlane.normal.z,
+      reflectorPlane.constant
+    )
+    const projectionMatrix = virtualCamera.projectionMatrix
+    q.x = (Math.sign(clipPlane.x) + projectionMatrix.elements[8]) / projectionMatrix.elements[0]
+    q.y = (Math.sign(clipPlane.y) + projectionMatrix.elements[9]) / projectionMatrix.elements[5]
+    q.z = -1.0
+    q.w = (1.0 + projectionMatrix.elements[10]) / projectionMatrix.elements[14]
+    clipPlane.multiplyScalar(2.0 / clipPlane.dot(q))
+    projectionMatrix.elements[2] = clipPlane.x
+    projectionMatrix.elements[6] = clipPlane.y
+    projectionMatrix.elements[10] = clipPlane.z + 1.0
+    projectionMatrix.elements[14] = clipPlane.w
+  }, [
+    camera,
+    reflectorOffset,
+    reflectorPlane,
+    normal,
+    reflectorWorldPosition,
+    cameraWorldPosition,
+    rotationMatrix,
+    lookAtPosition,
+    clipPlane,
+    view,
+    target,
+    q,
+    textureMatrix,
+    virtualCamera,
+  ])
+
+  const [fbo1, fbo2, blurpass, reflectorProps] = useMemo(() => {
+    const parameters = {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      type: THREE.HalfFloatType,
+    }
+    const rt1 = new THREE.WebGLRenderTarget(resolution, resolution, parameters)
+    rt1.depthBuffer = true
+    rt1.depthTexture = new THREE.DepthTexture(resolution, resolution)
+    rt1.depthTexture.format = THREE.DepthFormat
+    rt1.depthTexture.type = THREE.UnsignedShortType
+    const rt2 = new THREE.WebGLRenderTarget(resolution, resolution, parameters)
+    const pass = new BlurPass({
+      gl,
+      resolution,
+      width: blurArr[0],
+      height: blurArr[1],
+      minDepthThreshold,
+      maxDepthThreshold,
+      depthScale,
+      depthToBlurRatioBias,
+    })
+    const nextProps = {
+      mirror,
+      textureMatrix,
+      mixBlur,
+      tDiffuse: rt1.texture,
+      tDepth: rt1.depthTexture,
+      tDiffuseBlur: rt2.texture,
+      hasBlur,
+      mixStrength,
+      minDepthThreshold,
+      maxDepthThreshold,
+      depthScale,
+      depthToBlurRatioBias,
+      distortion,
+      distortionMap,
+      mixContrast,
+      'defines-USE_BLUR': hasBlur ? '' : undefined,
+      'defines-USE_DEPTH': depthScale > 0 ? '' : undefined,
+      'defines-USE_DISTORTION': distortionMap ? '' : undefined,
+    }
+    return [rt1, rt2, pass, nextProps]
+  }, [
+    gl,
+    blurArr[0],
+    blurArr[1],
+    textureMatrix,
+    resolution,
+    mirror,
+    hasBlur,
+    mixBlur,
+    mixStrength,
+    minDepthThreshold,
+    maxDepthThreshold,
+    depthScale,
+    depthToBlurRatioBias,
+    distortion,
+    distortionMap,
+    mixContrast,
+  ])
+
+  useEffect(() => {
+    return () => {
+      fbo1.depthTexture?.dispose()
+      fbo1.dispose()
+      fbo2.dispose()
+      blurpass.renderTargetA?.dispose()
+      blurpass.renderTargetB?.dispose()
+      blurpass.convolutionMaterial?.dispose()
+      blurpass.screen?.geometry?.dispose()
+    }
+  }, [fbo1, fbo2, blurpass])
+
+  useFrame(() => {
+    const mat = materialRef.current
+    const parent = mat?.parent || mat?.__r3f?.parent
+    if (!reflectorActiveRef?.current || !parent || !parent.visible) return
+
+    parent.visible = false
+    const currentXrEnabled = gl.xr.enabled
+    const currentShadowAutoUpdate = gl.shadowMap.autoUpdate
+    beforeRender()
+    gl.xr.enabled = false
+    gl.shadowMap.autoUpdate = false
+    gl.setRenderTarget(fbo1)
+    gl.state.buffers.depth.setMask(true)
+    if (!gl.autoClear) gl.clear()
+    gl.render(scene, virtualCamera)
+    if (hasBlur) blurpass.render(gl, fbo1, fbo2)
+    gl.xr.enabled = currentXrEnabled
+    gl.shadowMap.autoUpdate = currentShadowAutoUpdate
+    parent.visible = true
+    gl.setRenderTarget(null)
+  })
+
+  return (
+    <meshReflectorMaterialImpl
+      attach="material"
+      key={`key${reflectorProps['defines-USE_BLUR']}${reflectorProps['defines-USE_DEPTH']}${reflectorProps['defines-USE_DISTORTION']}`}
+      ref={materialRef}
+      {...reflectorProps}
+      {...props}
+    />
+  )
+})
+
 const RamenInterior = memo(function RamenInterior({
   textures,
   reducedMotion = false,
   quality,
   perfDegraded = false,
+  interiorActiveRef,
+  reflectorActiveRef,
 }) {
   const reflectorRef = useRef(null)
   const interiorRootRef = useRef(null)
@@ -1852,6 +2081,11 @@ const RamenInterior = memo(function RamenInterior({
   }, [instancedSpecs, assets])
 
   useFrame((state, delta) => {
+    const active = !interiorActiveRef || Boolean(interiorActiveRef.current)
+    if (interiorRootRef.current && interiorRootRef.current.visible !== active) {
+      interiorRootRef.current.visible = active
+    }
+    if (!active) return
     if (interiorRootRef.current && !interiorRootRef.current.visible) return
 
     const dt = Math.min(delta, 0.05)
@@ -1895,8 +2129,9 @@ const RamenInterior = memo(function RamenInterior({
       {/* Planar-Reflective Late-Night Slate / Terrazzo Shop Floor (top plane at y = NOOK_BOUNDS.floorY) */}
       <mesh position={[0, NOOK_BOUNDS.floorY, -2.88]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[2.44, 5.86]} />
-        <MeshReflectorMaterial
+        <GatedMeshReflectorMaterial
           ref={reflectorRef}
+          reflectorActiveRef={reflectorActiveRef}
           resolution={reflectorResolution}
           blur={reflectorBlur}
           mixBlur={0.92}

@@ -2686,27 +2686,30 @@ function buildSakeLabels(register, aniso) {
 }
 
 function buildWindowsDesktop(register, aniso) {
-  const w = 512
-  const h = 320
+  const w = 1024
+  const h = 640
 
   const renderDesktop = (isEmissive) => {
     const c = makeCanvas(w, h)
     const ctx = c.getContext('2d')
+    ctx.scale(2, 2)
+    const lw = 512
+    const lh = 320
 
     // 1. Midnight-blue -> ocean-cyan Windows 11 bloom background (zero violet/lavender)
-    const bg = ctx.createLinearGradient(0, 0, w, h)
-    bg.addColorStop(0, '#081a38')
+    const bg = ctx.createLinearGradient(0, 0, lw, lh)
+    bg.addColorStop(0, '#071732')
     bg.addColorStop(0.52, '#0e3260')
-    bg.addColorStop(1, '#081a38')
+    bg.addColorStop(1, '#071732')
     ctx.fillStyle = bg
-    ctx.fillRect(0, 0, w, h)
+    ctx.fillRect(0, 0, lw, lh)
 
-    const bloomOuter = ctx.createRadialGradient(w * 0.56, h * 0.48, 18, w * 0.56, h * 0.48, 220)
+    const bloomOuter = ctx.createRadialGradient(lw * 0.56, lh * 0.48, 18, lw * 0.56, lh * 0.48, 220)
     bloomOuter.addColorStop(0, isEmissive ? 'rgba(56, 168, 216, 0.42)' : 'rgba(56, 168, 216, 0.48)')
     bloomOuter.addColorStop(0.45, 'rgba(20, 70, 125, 0.35)')
     bloomOuter.addColorStop(1, 'rgba(8, 26, 56, 0)')
     ctx.fillStyle = bloomOuter
-    ctx.fillRect(0, 0, w, h)
+    ctx.fillRect(0, 0, lw, lh)
 
     // Layered flowing Windows 11 petal folds in cyan / cobalt
     const drawFold = (cx, cy, rx, ry, rot, c0, c1) => {
@@ -2724,8 +2727,8 @@ function buildWindowsDesktop(register, aniso) {
       ctx.restore()
     }
 
-    drawFold(278, 165, 138, 76, -0.36, 'rgba(56, 168, 216, 0.65)', 'rgba(20, 70, 125, 0.24)')
-    drawFold(232, 138, 112, 62, 0.28, 'rgba(84, 194, 240, 0.58)', 'rgba(20, 70, 125, 0.18)')
+    drawFold(278, 165, 138, 76, -0.36, 'rgba(56, 168, 216, 0.68)', 'rgba(20, 70, 125, 0.24)')
+    drawFold(232, 138, 112, 62, 0.28, 'rgba(84, 194, 240, 0.60)', 'rgba(20, 70, 125, 0.18)')
     drawFold(316, 134, 96, 54, 0.72, 'rgba(30, 116, 184, 0.62)', 'rgba(10, 40, 86, 0.15)')
     drawFold(262, 196, 108, 48, -0.14, 'rgba(20, 70, 125, 0.75)', 'rgba(8, 26, 56, 0)')
 
@@ -2741,10 +2744,9 @@ function buildWindowsDesktop(register, aniso) {
     icons.forEach((ic, idx) => {
       const ix = 34
       const iy = 22 + idx * 62
-      // Icon tile
-      ctx.fillStyle = 'rgba(10, 28, 58, 0.72)'
+      ctx.fillStyle = 'rgba(10, 28, 58, 0.76)'
       ctx.fillRect(ix - 13, iy, 26, 26)
-      ctx.strokeStyle = 'rgba(98, 196, 235, 0.35)'
+      ctx.strokeStyle = 'rgba(98, 196, 235, 0.42)'
       ctx.lineWidth = 1
       ctx.strokeRect(ix - 13, iy, 26, 26)
 
@@ -2785,7 +2787,7 @@ function buildWindowsDesktop(register, aniso) {
       ctx.fillText(ic.label, ix, iy + 29)
     })
 
-    // 3. Soft Glowing Terminal Window
+    // 3. Crisp Glowing Terminal Window
     const wx = 136
     const wy = 34
     const ww = 330
@@ -2799,14 +2801,13 @@ function buildWindowsDesktop(register, aniso) {
       ctx.fillRect(wx - 24, wy - 24, ww + 48, wh + 48)
     }
 
-    ctx.fillStyle = 'rgba(7, 19, 38, 0.90)'
+    ctx.fillStyle = 'rgba(7, 19, 38, 0.92)'
     ctx.fillRect(wx, wy, ww, wh)
-    ctx.strokeStyle = 'rgba(72, 184, 232, 0.48)'
+    ctx.strokeStyle = 'rgba(72, 184, 232, 0.52)'
     ctx.lineWidth = 1.5
     ctx.strokeRect(wx, wy, ww, wh)
 
-    // Window titlebar
-    ctx.fillStyle = 'rgba(14, 38, 72, 0.94)'
+    ctx.fillStyle = 'rgba(14, 38, 72, 0.96)'
     ctx.fillRect(wx + 1, wy + 1, ww - 2, 24)
     ctx.fillStyle = '#38a8d8'
     ctx.fillRect(wx + 10, wy + 8, 10, 10)
@@ -2816,7 +2817,6 @@ function buildWindowsDesktop(register, aniso) {
     ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'
     ctx.fillText('Windows Terminal — shirogane@nook', wx + 26, wy + 13)
 
-    // Window controls
     ctx.fillStyle = '#9ac6ea'
     ctx.fillRect(wx + ww - 54, wy + 13, 8, 1.5)
     ctx.strokeStyle = '#9ac6ea'
@@ -2829,14 +2829,13 @@ function buildWindowsDesktop(register, aniso) {
     ctx.lineTo(wx + ww - 18, wy + 17)
     ctx.stroke()
 
-    // Terminal text rows
     const lines = [
       { text: 'PS D:\\.PORTFOLIO\\portfolio> npm run dev', color: '#7dd4f8' },
-      { text: '  VITE v6.3.5  ready in 312 ms', color: '#5ee08a' },
+      { text: '  VITE v6.4.6  ready in 312 ms', color: '#5ee08a' },
       { text: '  -> Local:   http://localhost:5173/', color: '#e6f3ff' },
-      { text: '  [scene]   shirogane-ramen · 8 glb · 0.69MB', color: '#9ec4e6' },
+      { text: '  [scene]   shirogane-ramen · 16 glb · 1.2MB', color: '#9ec4e6' },
       { text: '  [bedroom] rainy-night · laptop-key-light', color: '#9ec4e6' },
-      { text: '  [culler]  view-cone frustum active (0 UI)', color: '#38a8d8' },
+      { text: '  [culler]  view-cone frustum active (60fps)', color: '#38a8d8' },
       { text: 'PS D:\\.PORTFOLIO\\portfolio> _', color: '#f3d18a' },
     ]
     ctx.font = '500 11px Consolas, "Cascadia Mono", monospace'
@@ -2846,17 +2845,15 @@ function buildWindowsDesktop(register, aniso) {
     })
 
     // 4. Centered Windows 11 Taskbar + 11:42 PM Clock
-    const tbY = h - 34
-    ctx.fillStyle = 'rgba(6, 15, 32, 0.92)'
-    ctx.fillRect(0, tbY, w, 34)
-    ctx.fillStyle = 'rgba(84, 188, 236, 0.28)'
-    ctx.fillRect(0, tbY, w, 1)
+    const tbY = lh - 34
+    ctx.fillStyle = 'rgba(6, 15, 32, 0.94)'
+    ctx.fillRect(0, tbY, lw, 34)
+    ctx.fillStyle = 'rgba(84, 188, 236, 0.30)'
+    ctx.fillRect(0, tbY, lw, 1)
 
-    // Centered taskbar icons: Start, Search, Explorer, VS Code, Terminal
-    const centerX = w * 0.5
+    const centerX = lw * 0.5
     const iconY = tbY + 9
 
-    // Start (4-pane cyan logo)
     const sx = centerX - 64
     ctx.fillStyle = '#38a8d8'
     ctx.fillRect(sx, iconY, 7, 7)
@@ -2867,7 +2864,6 @@ function buildWindowsDesktop(register, aniso) {
     ctx.fillStyle = '#38a8d8'
     ctx.fillRect(sx + 8, iconY + 8, 7, 7)
 
-    // Search icon
     const qx = centerX - 30
     ctx.strokeStyle = '#cfe8ff'
     ctx.lineWidth = 1.6
@@ -2877,14 +2873,12 @@ function buildWindowsDesktop(register, aniso) {
     ctx.lineTo(qx + 13.5, iconY + 13.5)
     ctx.stroke()
 
-    // Explorer folder
     const ex = centerX - 2
     ctx.fillStyle = '#e6b24c'
     ctx.fillRect(ex, iconY + 3, 15, 11)
     ctx.fillStyle = '#38a8d8'
     ctx.fillRect(ex + 2, iconY + 1, 7, 3)
 
-    // VS Code icon
     const vx = centerX + 28
     ctx.strokeStyle = '#38a8d8'
     ctx.lineWidth = 2.4
@@ -2896,7 +2890,6 @@ function buildWindowsDesktop(register, aniso) {
     ctx.lineTo(vx + 12, iconY + 13)
     ctx.stroke()
 
-    // Terminal icon
     const tx = centerX + 56
     ctx.fillStyle = '#122c4f'
     ctx.fillRect(tx, iconY + 1, 16, 13)
@@ -2907,12 +2900,11 @@ function buildWindowsDesktop(register, aniso) {
     ctx.font = '700 8px monospace'
     ctx.fillText('>_', tx + 3, iconY + 8)
 
-    // Right system tray: 11:42 PM
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#e6f3ff'
     ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'
-    ctx.fillText('11:42 PM', w - 12, tbY + 17)
+    ctx.fillText('11:42 PM', lw - 12, tbY + 17)
 
     return c
   }
@@ -2920,8 +2912,253 @@ function buildWindowsDesktop(register, aniso) {
   const cMap = renderDesktop(false)
   const cEmissive = renderDesktop(true)
   return {
+    map: register(cMap, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
+    emissiveMap: register(cEmissive, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
+  }
+}
+
+function buildLaptopDeck(register, aniso) {
+  const w = 512
+  const h = 384
+
+  const renderDeck = (isEmissive) => {
+    const c = makeCanvas(w, h)
+    const ctx = c.getContext('2d')
+
+    ctx.fillStyle = isEmissive ? '#000000' : '#262b33'
+    ctx.fillRect(0, 0, w, h)
+
+    // Subtle speaker micro-grilles flanking keyboard
+    if (!isEmissive) {
+      ctx.fillStyle = '#171b21'
+      for (let gx = 16; gx <= 40; gx += 6) {
+        for (let gy = 36; gy <= 206; gy += 6) {
+          ctx.fillRect(gx, gy, 2, 2)
+          ctx.fillRect(w - gx - 2, gy, 2, 2)
+        }
+      }
+      // Keyboard well recess
+      ctx.fillStyle = '#161a20'
+      ctx.fillRect(54, 28, w - 108, 192)
+    }
+
+    const rowCounts = [14, 14, 13, 12, 10]
+    const rowY0 = 36
+    const rowH = 31
+    const gap = 4
+    const kbX = 62
+    const kbW = w - 124
+
+    for (let r = 0; r < rowCounts.length; r += 1) {
+      const cols = rowCounts[r]
+      const y = rowY0 + r * (rowH + gap)
+      const hKey = r === 0 ? 22 : rowH
+      const yKey = r === 0 ? y + 6 : y
+
+      if (r === 4) {
+        // Bottom row with wide spacebar
+        const widths = [1.1, 1.1, 1.1, 5.2, 1.1, 1.1, 1.3]
+        const totalUnits = widths.reduce((a, b) => a + b, 0)
+        let curX = kbX
+        for (let k = 0; k < widths.length; k += 1) {
+          const kw = ((kbW - (widths.length - 1) * gap) * widths[k]) / totalUnits
+          if (isEmissive) {
+            ctx.strokeStyle = 'rgba(132, 212, 255, 0.52)'
+            ctx.lineWidth = 1.4
+            ctx.strokeRect(curX + 1.5, yKey + 1.5, kw - 3, hKey - 3)
+          } else {
+            ctx.fillStyle = '#1f242c'
+            ctx.fillRect(curX, yKey, kw, hKey)
+            ctx.strokeStyle = 'rgba(132, 212, 255, 0.28)'
+            ctx.lineWidth = 1
+            ctx.strokeRect(curX + 0.5, yKey + 0.5, kw - 1, hKey - 1)
+          }
+          curX += kw + gap
+        }
+      } else {
+        const kw = (kbW - (cols - 1) * gap) / cols
+        for (let col = 0; col < cols; col += 1) {
+          const x = kbX + col * (kw + gap)
+          if (isEmissive) {
+            ctx.strokeStyle = 'rgba(132, 212, 255, 0.48)'
+            ctx.lineWidth = 1.3
+            ctx.strokeRect(x + 1.5, yKey + 1.5, kw - 3, hKey - 3)
+            ctx.fillStyle = 'rgba(176, 228, 255, 0.34)'
+            ctx.fillRect(x + kw * 0.36, yKey + hKey * 0.38, kw * 0.28, 3)
+          } else {
+            ctx.fillStyle = '#1f242c'
+            ctx.fillRect(x, yKey, kw, hKey)
+            ctx.strokeStyle = 'rgba(132, 212, 255, 0.24)'
+            ctx.lineWidth = 1
+            ctx.strokeRect(x + 0.5, yKey + 0.5, kw - 1, hKey - 1)
+            ctx.fillStyle = 'rgba(205, 224, 240, 0.45)'
+            ctx.fillRect(x + kw * 0.36, yKey + hKey * 0.38, kw * 0.28, 2.5)
+          }
+        }
+      }
+    }
+
+    // Centered precision glass trackpad
+    const tpW = 164
+    const tpH = 112
+    const tpX = (w - tpW) * 0.5
+    const tpY = 244
+    if (!isEmissive) {
+      ctx.fillStyle = '#20252d'
+      ctx.fillRect(tpX, tpY, tpW, tpH)
+      ctx.strokeStyle = 'rgba(150, 170, 195, 0.26)'
+      ctx.lineWidth = 1.5
+      ctx.strokeRect(tpX, tpY, tpW, tpH)
+    }
+
+    return c
+  }
+
+  return {
+    map: register(renderDeck(false), { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
+    emissiveMap: register(renderDeck(true), { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
+  }
+}
+
+function buildBedroomFloor(register, aniso) {
+  const size = 512
+  const hSize = 128
+  const hScale = hSize / size
+  const rand = createPrng(99142)
+  const cMap = makeCanvas(size, size)
+  const ctx = cMap.getContext('2d')
+  const cHeight = makeCanvas(hSize, hSize)
+  const hCtx = getCpuContext(cHeight)
+  const cRough = makeCanvas(hSize, hSize)
+  const rCtx = cRough.getContext('2d')
+
+  // Warm rich honey-oak / walnut hardwood planks matching Image 2
+  ctx.fillStyle = '#7b4f2f'
+  ctx.fillRect(0, 0, size, size)
+  hCtx.fillStyle = '#888888'
+  hCtx.fillRect(0, 0, hSize, hSize)
+  rCtx.fillStyle = 'rgb(138, 138, 138)'
+  rCtx.fillRect(0, 0, hSize, hSize)
+
+  const plankCount = 8
+  const plankH = size / plankCount
+  const hPlankH = hSize / plankCount
+  const palette = ['#8f5d38', '#7d4e2d', '#9a6740', '#704426', '#865634', '#93603a']
+
+  for (let p = 0; p < plankCount; p += 1) {
+    const y0 = p * plankH
+    const hy0 = p * hPlankH
+    const baseHex = palette[p % palette.length]
+    const grad = ctx.createLinearGradient(0, y0, size, y0)
+    grad.addColorStop(0, baseHex)
+    grad.addColorStop(0.5, palette[(p + 2) % palette.length])
+    grad.addColorStop(1, baseHex)
+    ctx.fillStyle = grad
+    ctx.fillRect(0, y0, size, plankH)
+
+    // Subtle per-plank satin lacquer roughness variance (0.46–0.58)
+    const plankRough = Math.round(118 + (p % 3) * 12)
+    rCtx.fillStyle = `rgb(${plankRough}, ${plankRough}, ${plankRough})`
+    rCtx.fillRect(0, hy0, hSize, hPlankH)
+
+    // Longitudinal wood grain streaks
+    for (let g = 0; g < 18; g += 1) {
+      const gy = y0 + 3 + rand() * (plankH - 6)
+      const darkGrain = rand() > 0.45
+      ctx.strokeStyle = darkGrain ? 'rgba(42, 22, 10, 0.24)' : 'rgba(214, 158, 102, 0.14)'
+      ctx.lineWidth = 0.8 + rand() * 1.4
+      ctx.beginPath()
+      ctx.moveTo(0, gy)
+      ctx.bezierCurveTo(size * 0.33, gy + (rand() - 0.5) * 4, size * 0.66, gy + (rand() - 0.5) * 4, size, gy)
+      ctx.stroke()
+
+      const hgy = gy * hScale
+      hCtx.strokeStyle = darkGrain ? '#767676' : '#969696'
+      hCtx.lineWidth = 1
+      hCtx.beginPath()
+      hCtx.moveTo(0, hgy)
+      hCtx.lineTo(hSize, hgy)
+      hCtx.stroke()
+
+      const rv = darkGrain ? 156 : 122
+      rCtx.fillStyle = `rgba(${rv}, ${rv}, ${rv}, 0.25)`
+      rCtx.fillRect(0, hgy, hSize, 0.9)
+    }
+
+    // Plank seams
+    ctx.fillStyle = 'rgba(24, 13, 7, 0.68)'
+    ctx.fillRect(0, y0, size, 2)
+    hCtx.fillStyle = '#202020'
+    hCtx.fillRect(0, hy0, hSize, 1)
+    rCtx.fillStyle = 'rgb(208, 208, 208)'
+    rCtx.fillRect(0, hy0, hSize, 1)
+
+    // Staggered butt joint
+    const jointX = Math.floor(((p * 173 + 64) % (size - 80)) + 40)
+    ctx.fillRect(jointX, y0, 2, plankH)
+    hCtx.fillRect(jointX * hScale, hy0, 1, hPlankH)
+    rCtx.fillRect(jointX * hScale, hy0, 1, hPlankH)
+  }
+
+  const normalCanvas = buildNormalFromHeight(cHeight, 1.35, true)
+
+  const map = register(cMap, { colorSpace: THREE.SRGBColorSpace, repeat: true, aniso })
+  const normalMap = register(normalCanvas, { colorSpace: THREE.NoColorSpace, repeat: true, aniso })
+  const roughnessMap = register(cRough, { colorSpace: THREE.NoColorSpace, repeat: true, aniso })
+  map.repeat.set(3.2, 3.2)
+  normalMap.repeat.set(3.2, 3.2)
+  roughnessMap.repeat.set(3.2, 3.2)
+
+  return { map, normalMap, roughnessMap }
+}
+
+function buildWovenRug(register, aniso) {
+  const size = 256
+  const hSize = 128
+  const hScale = hSize / size
+  const rand = createPrng(55219)
+  const cMap = makeCanvas(size, size)
+  const ctx = cMap.getContext('2d')
+  const cHeight = makeCanvas(hSize, hSize)
+  const hCtx = getCpuContext(cHeight)
+  const cRough = makeCanvas(hSize, hSize)
+  const rCtx = cRough.getContext('2d')
+
+  ctx.fillStyle = '#b99b7c'
+  ctx.fillRect(0, 0, size, size)
+  hCtx.fillStyle = '#808080'
+  hCtx.fillRect(0, 0, hSize, hSize)
+  rCtx.fillStyle = 'rgb(226, 226, 226)'
+  rCtx.fillRect(0, 0, hSize, hSize)
+
+  // Warm horizontal tatami / cotton-weave bands
+  for (let y = 0; y < size; y += 4) {
+    const shade = (y % 16 === 0) ? 'rgba(92, 62, 42, 0.28)' : 'rgba(235, 212, 182, 0.16)'
+    ctx.fillStyle = shade
+    ctx.fillRect(0, y, size, 2)
+    hCtx.fillStyle = y % 8 === 0 ? '#686868' : '#969696'
+    hCtx.fillRect(0, y * hScale, hSize, 1)
+    rCtx.fillStyle = y % 8 === 0 ? 'rgb(238, 238, 238)' : 'rgb(214, 214, 214)'
+    rCtx.fillRect(0, y * hScale, hSize, 1)
+  }
+  for (let x = 0; x < size; x += 6) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(72, 48, 32, 0.12)' : 'rgba(245, 226, 200, 0.10)'
+    ctx.fillRect(x, 0, 2, size)
+  }
+
+  // Subtle woven border frame
+  ctx.strokeStyle = '#6f4830'
+  ctx.lineWidth = 10
+  ctx.strokeRect(10, 10, size - 20, size - 20)
+  ctx.strokeStyle = '#d8b78e'
+  ctx.lineWidth = 2
+  ctx.strokeRect(18, 18, size - 36, size - 36)
+
+  const normalCanvas = buildNormalFromHeight(cHeight, 1.1, false)
+  return {
     map: register(cMap, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso }),
-    emissiveMap: register(cEmissive, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso }),
+    normalMap: register(normalCanvas, { colorSpace: THREE.NoColorSpace, repeat: false, aniso }),
+    roughnessMap: register(cRough, { colorSpace: THREE.NoColorSpace, repeat: false, aniso }),
   }
 }
 
@@ -2929,8 +3166,9 @@ function createTextureRegistry(maxAnisotropy = 4) {
   const clampedMaxAniso = Math.min(4, Math.max(1, Number(maxAnisotropy) || 1))
   const allTextures = []
 
-  const register = (canvas, { colorSpace, repeat, aniso, mipmaps = true }) => {
+  const register = (canvas, { colorSpace, repeat, aniso, mipmaps = true, flipY = true }) => {
     const tex = new THREE.CanvasTexture(canvas)
+    tex.flipY = flipY
     tex.colorSpace = colorSpace
     tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
     tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
@@ -2993,6 +3231,9 @@ export function createRamenTextures(maxAnisotropy = 4) {
   const komodaruCrest = buildKomodaruCrest(register, medAniso)
   const sakeLabels = buildSakeLabels(register, medAniso)
   const windowsDesktop = buildWindowsDesktop(register, highAniso)
+  const laptopDeck = buildLaptopDeck(register, medAniso)
+  const bedroomFloor = buildBedroomFloor(register, highAniso)
+  const wovenRug = buildWovenRug(register, medAniso)
 
   return {
     cedarWood,
@@ -3030,6 +3271,9 @@ export function createRamenTextures(maxAnisotropy = 4) {
     komodaruCrest,
     sakeLabels,
     windowsDesktop,
+    laptopDeck,
+    bedroomFloor,
+    wovenRug,
     dispose,
   }
 }
@@ -3122,6 +3366,11 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
       out.komodaruCrest = buildKomodaruCrest(register, medAniso)
       out.sakeLabels = buildSakeLabels(register, medAniso)
       out.windowsDesktop = buildWindowsDesktop(register, highAniso)
+      out.laptopDeck = buildLaptopDeck(register, medAniso)
+    },
+    () => {
+      out.bedroomFloor = buildBedroomFloor(register, highAniso)
+      out.wovenRug = buildWovenRug(register, medAniso)
     },
   )
 
@@ -3154,4 +3403,12 @@ export function disposeRamenTextures(textures) {
   }
   textures.windowsDesktop?.map?.dispose?.()
   textures.windowsDesktop?.emissiveMap?.dispose?.()
+  textures.laptopDeck?.map?.dispose?.()
+  textures.laptopDeck?.emissiveMap?.dispose?.()
+  textures.bedroomFloor?.map?.dispose?.()
+  textures.bedroomFloor?.normalMap?.dispose?.()
+  textures.bedroomFloor?.roughnessMap?.dispose?.()
+  textures.wovenRug?.map?.dispose?.()
+  textures.wovenRug?.normalMap?.dispose?.()
+  textures.wovenRug?.roughnessMap?.dispose?.()
 }

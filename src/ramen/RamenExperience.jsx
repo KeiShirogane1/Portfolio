@@ -535,6 +535,10 @@ export default function RamenExperience() {
     audioRef.current?.playIntroFootstep?.()
   }, [])
 
+  const handleIntroLaptopClose = useCallback(() => {
+    audioRef.current?.playLaptopClose?.()
+  }, [])
+
   const handleProgressSnapshot = useCallback(
     (val) => {
       const clamped = Math.max(0, Math.min(1, Number(val) || 0))
@@ -947,6 +951,7 @@ export default function RamenExperience() {
             onEyelidClosure={handleEyelidClosure}
             onIntroPhaseChange={setIntroPhase}
             onIntroFootstep={handleIntroFootstep}
+            onIntroLaptopClose={handleIntroLaptopClose}
             onOpenMenu={openMenu}
             onToggleMenu={toggleMenu}
             onCloseMenu={closeMenu}

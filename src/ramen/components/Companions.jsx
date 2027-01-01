@@ -157,7 +157,12 @@ function applyLocalRotationDelta(node, base, dx, dy, dz) {
   node.quaternion.copy(base.quat).multiply(SCRATCH_QUAT)
 }
 
-const Companions = memo(function Companions({ textures, reducedMotion = false, onCompanionSfx }) {
+const Companions = memo(function Companions({
+  textures,
+  reducedMotion = false,
+  onCompanionSfx,
+  interiorActiveRef,
+}) {
   const shibaGltf = useGLTF(MODEL_PATHS.shiba, DRACO_PATH)
   const lunaGltf = useGLTF(MODEL_PATHS.luna, DRACO_PATH)
   const dianaGltf = useGLTF(MODEL_PATHS.diana, DRACO_PATH)
@@ -224,6 +229,7 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
     }
   }, [shadowResources])
 
+  const rootRef = useRef(null)
   const shibaGroupRef = useRef(null)
   const catGroupRefs = useRef([])
   const shibaBodyRef = useRef(null)
@@ -268,6 +274,8 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
   }, [reducedMotion, shibaRig, lunaRig, dianaRig, artemisRig])
 
   useFrame((_state, delta) => {
+    if (interiorActiveRef && !interiorActiveRef.current) return
+    if (rootRef.current && !rootRef.current.visible) return
     if (reducedMotion) return
 
     const dt = Math.min(delta, 0.05)
@@ -462,7 +470,7 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
   const showContactShadow = Boolean(textures?.contactShadow)
 
   return (
-    <group name="Companions">
+    <group ref={rootRef} name="Companions">
       {/* Ronin Shiba Inu on left stool */}
       <group
         ref={shibaGroupRef}

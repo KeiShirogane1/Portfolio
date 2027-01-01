@@ -1,8 +1,9 @@
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { easing } from 'maath'
 import * as THREE from 'three'
 import {
+  BEDROOM_BOUNDS,
   HEAD_YAW_MAX,
   INTRO_TIMINGS,
   NOOK_BOUNDS,
@@ -22,35 +23,71 @@ const SCRATCH_HEAD_LOOK = new THREE.Vector3()
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 const HEAD_KEY_YAW_SPEED = 1.45
 
-const SEATED_POS = new THREE.Vector3(-1.85, 1.30, 4.55)
-const SEATED_LAPTOP_LOOK = new THREE.Vector3(-2.56, 1.00, 4.55)
-const SEATED_LOOK_CURVE = new THREE.CatmullRomCurve3(
+const TIMINGS = {
+  blink: INTRO_TIMINGS?.blink ?? 1.50,
+  seated: INTRO_TIMINGS?.seated ?? 3.00,
+  lidClose: INTRO_TIMINGS?.lidClose ?? 1.70,
+  walk: INTRO_TIMINGS?.walk ?? 4.30,
+  gaze: INTRO_TIMINGS?.gaze ?? 2.50,
+  shrink: INTRO_TIMINGS?.shrink ?? 1.20,
+}
+
+const SEATED_POS = new THREE.Vector3(
+  ...(BEDROOM_BOUNDS?.seatedCamPos ?? [-1.38, 1.24, 4.82])
+)
+const SEATED_LAPTOP_LOOK = new THREE.Vector3(
+  ...(BEDROOM_BOUNDS?.seatedLaptopLook ?? [-1.90, 0.92, 4.85])
+)
+const LAMP_LOOK = new THREE.Vector3(
+  BEDROOM_BOUNDS?.lampPos ? BEDROOM_BOUNDS.lampPos[0] : -2.00,
+  BEDROOM_BOUNDS?.lampPos ? BEDROOM_BOUNDS.lampPos[1] + 0.30 : 1.05,
+  BEDROOM_BOUNDS?.lampPos ? BEDROOM_BOUNDS.lampPos[2] : 5.34
+)
+const WINDOW_LOOK = new THREE.Vector3(0.0, 1.68, 6.52)
+const SEATED_GLANCE_CURVE = new THREE.CatmullRomCurve3(
   [
-    new THREE.Vector3(-2.56, 1.00, 4.55),
-    new THREE.Vector3(0.10, 1.42, 6.10),
-    new THREE.Vector3(1.10, 1.35, 5.80),
-    new THREE.Vector3(-0.10, 1.44, 0.05),
+    SEATED_LAPTOP_LOOK.clone(),
+    LAMP_LOOK.clone(),
+    WINDOW_LOOK.clone(),
   ],
   false,
   'catmullrom',
   0.45
 )
+
+const STAND_POS = new THREE.Vector3(SEATED_POS.x, 1.58, SEATED_POS.z)
+const GAZE_START_POS = new THREE.Vector3(-0.32, 1.54, 2.45)
+const GAZE_END_POS = new THREE.Vector3(-0.22, 1.48, 2.15)
+const SHRINK_END_POS = new THREE.Vector3(-0.14, 1.34, 1.88)
+
 const WALK_POS_CURVE = new THREE.CatmullRomCurve3(
   [
-    new THREE.Vector3(-1.85, 1.60, 4.55),
-    new THREE.Vector3(-0.75, 1.58, 3.95),
-    new THREE.Vector3(0.28, 1.56, 3.25),
+    STAND_POS.clone(),
+    new THREE.Vector3(-0.62, 1.57, 3.92),
+    new THREE.Vector3(-0.24, 1.55, 2.86),
+    GAZE_START_POS.clone(),
   ],
   false,
   'catmullrom',
   0.45
 )
-const WALK_LOOK_START = new THREE.Vector3(-0.10, 1.44, 0.05)
-const WALK_LOOK_END = new THREE.Vector3(-0.08, 1.46, -0.25)
-const WALK_END_POS = new THREE.Vector3(0.28, 1.56, 3.25)
-const SHRINK_MID_POS = new THREE.Vector3(-0.12, 1.18, 2.10)
-const SHRINK_LOOK_TARGET = new THREE.Vector3(-0.05, 1.44, -0.25)
-const INTRO_FOOTSTEP_U = [0.14, 0.34, 0.54, 0.74, 0.92]
+
+const LEFT_BOOKS_LOOK = new THREE.Vector3(-2.35, 1.68, 0.08)
+const OVERHANG_ARC_LOOK = new THREE.Vector3(0.05, 2.15, 0.12)
+const RIGHT_BOOKS_LOOK = new THREE.Vector3(2.45, 1.65, 0.08)
+const WALK_SCAN_CURVE = new THREE.CatmullRomCurve3(
+  [
+    LEFT_BOOKS_LOOK.clone(),
+    OVERHANG_ARC_LOOK.clone(),
+    RIGHT_BOOKS_LOOK.clone(),
+  ],
+  false,
+  'catmullrom',
+  0.45
+)
+
+const RAMEN_SHOP_TARGET = new THREE.Vector3(0.02, 1.44, -0.18)
+const INTRO_FOOTSTEP_U = [0.10, 0.26, 0.42, 0.58, 0.74, 0.90]
 
 function smoothstep01(t) {
   const x = THREE.MathUtils.clamp(t, 0, 1)
@@ -80,7 +117,7 @@ function sampleFov(fovStops, t) {
   return last.fov
 }
 
-export default function CameraRig({
+export default memo(function CameraRig({
   targetProgressRef,
   currentProgressRef,
   framing,
@@ -93,16 +130,20 @@ export default function CameraRig({
   introResetNonce = 0,
   bedroomLightScaleRef,
   bedroomWrapperRef,
+  laptopCloseProgressRef,
+  laptopLookoutRef,
   onProgressSnapshot,
   onPassNoren,
   onEyelidClosure,
   onIntroPhaseChange,
   onIntroFootstep,
+  onIntroLaptopClose,
+  onApproachingRamenShop,
   onShrinkHalfway,
 }) {
   const initializedRef = useRef(false)
-  const lookCurrentRef = useRef(new THREE.Vector3(0.06, 1.34, -0.35))
-  const fovRef = useRef(44)
+  const lookCurrentRef = useRef(new THREE.Vector3(0.04, 1.46, -0.35))
+  const fovRef = useRef(46)
   const parallaxOffsetRef = useRef({ x: 0, y: 0 })
   const headLookCurrentRef = useRef({ yaw: 0, pitch: 0 })
   const lastSnapshotRef = useRef(-1)
@@ -113,6 +154,8 @@ export default function CameraRig({
   const phaseElapsedRef = useRef(0)
   const phaseAdvancedRef = useRef(false)
   const footstepIdxRef = useRef(0)
+  const lidCloseSfxFiredRef = useRef(false)
+  const approachedReportedRef = useRef(false)
   const shrinkHalfReportedRef = useRef(false)
 
   const snapToSeatedBedroom = (state) => {
@@ -122,8 +165,8 @@ export default function CameraRig({
     lookCurrentRef.current.copy(SEATED_LAPTOP_LOOK)
     state.camera.lookAt(lookCurrentRef.current)
     state.camera.rotation.z = 0
-    fovRef.current = 48
-    state.camera.fov = 48
+    fovRef.current = 46
+    state.camera.fov = 46
     state.camera.updateProjectionMatrix()
     parallaxOffsetRef.current.x = 0
     parallaxOffsetRef.current.y = 0
@@ -183,13 +226,33 @@ export default function CameraRig({
 
       if (introPhase === 'loading' || introPhase === 'intro_blink') {
         shrinkHalfReportedRef.current = false
+        lidCloseSfxFiredRef.current = false
+        approachedReportedRef.current = false
         footstepIdxRef.current = 0
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
         if (bedroomWrapperRef?.current) bedroomWrapperRef.current.visible = true
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
+        if (laptopLookoutRef) laptopLookoutRef.current = false
         snapToSeatedBedroom(state)
         onEyelidClosure?.(1)
+      } else if (introPhase === 'intro_seated') {
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
+        if (laptopLookoutRef) laptopLookoutRef.current = false
+        onEyelidClosure?.(0)
+      } else if (introPhase === 'intro_lid_close') {
+        lidCloseSfxFiredRef.current = false
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
+        if (laptopLookoutRef) laptopLookoutRef.current = false
+        onEyelidClosure?.(0)
       } else if (introPhase === 'intro_walk') {
         footstepIdxRef.current = 0
+        approachedReportedRef.current = false
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
+        if (laptopLookoutRef) laptopLookoutRef.current = false
+        onEyelidClosure?.(0)
+      } else if (introPhase === 'intro_gaze') {
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
+        if (laptopLookoutRef) laptopLookoutRef.current = false
         onEyelidClosure?.(0)
       } else if (introPhase === 'intro_shrink') {
         shrinkHalfReportedRef.current = false
@@ -197,6 +260,8 @@ export default function CameraRig({
       } else if (introPhase === 'shelf_ready') {
         onEyelidClosure?.(0)
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
+        if (laptopLookoutRef) laptopLookoutRef.current = true
         if (prevPhase !== 'intro_shrink' || !shrinkHalfReportedRef.current) {
           snapToShelfProgress(state, targetProgressRef.current)
         }
@@ -204,7 +269,7 @@ export default function CameraRig({
       return
     }
 
-    // 4-Stage First-Person POV Opening Cinematic
+    // 6-Beat 14.20s First-Person POV Opening Cinematic
     if (introPhase === 'loading') {
       state.camera.position.copy(SEATED_POS)
       lookCurrentRef.current.copy(SEATED_LAPTOP_LOOK)
@@ -212,9 +277,10 @@ export default function CameraRig({
       return
     }
 
+    // Beat 1: Eyelids flutter open seated at desk facing Windows 11 laptop (1.50s)
     if (introPhase === 'intro_blink') {
       phaseElapsedRef.current += introDt
-      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / INTRO_TIMINGS.blink, 0, 1)
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.blink, 0, 1)
       let closure = 0
       if (u < 0.28) {
         closure = 1
@@ -228,14 +294,21 @@ export default function CameraRig({
         closure = THREE.MathUtils.lerp(0.52, 0, smoothstep01((u - 0.58) / 0.42))
       }
       onEyelidClosure?.(closure)
+      if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
+      if (laptopLookoutRef) laptopLookoutRef.current = false
 
       state.camera.position.set(
         SEATED_POS.x,
-        SEATED_POS.y + Math.sin(u * Math.PI) * 0.003,
+        SEATED_POS.y + Math.sin(u * Math.PI) * 0.0025,
         SEATED_POS.z
       )
       lookCurrentRef.current.copy(SEATED_LAPTOP_LOOK)
       state.camera.lookAt(lookCurrentRef.current)
+      if (Math.abs(state.camera.fov - 46) > 0.01) {
+        fovRef.current = 46
+        state.camera.fov = 46
+        state.camera.updateProjectionMatrix()
+      }
 
       if (u >= 1 && !phaseAdvancedRef.current) {
         phaseAdvancedRef.current = true
@@ -244,18 +317,56 @@ export default function CameraRig({
       return
     }
 
+    // Beat 2: Admire Windows 11 desktop (0..0.45), glance toward amber lamp & rainy window (0.45..0.75), return to laptop (0.75..1.00) (3.00s)
     if (introPhase === 'intro_seated') {
       phaseElapsedRef.current += introDt
-      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / INTRO_TIMINGS.seated, 0, 1)
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.seated, 0, 1)
       onEyelidClosure?.(0)
 
       state.camera.position.set(
         SEATED_POS.x,
-        SEATED_POS.y + Math.sin(u * Math.PI * 2) * 0.006,
+        SEATED_POS.y + Math.sin(u * Math.PI * 2) * 0.0045,
         SEATED_POS.z
       )
-      SEATED_LOOK_CURVE.getPoint(smootherstep01(u), SCRATCH_LOOK)
+
+      if (u < 0.45) {
+        SCRATCH_LOOK.copy(SEATED_LAPTOP_LOOK)
+      } else if (u < 0.75) {
+        const glanceU = smootherstep01((u - 0.45) / 0.30)
+        SEATED_GLANCE_CURVE.getPoint(glanceU, SCRATCH_LOOK)
+      } else {
+        const returnU = smootherstep01((u - 0.75) / 0.25)
+        SCRATCH_LOOK.lerpVectors(WINDOW_LOOK, SEATED_LAPTOP_LOOK, returnU)
+      }
+
       lookCurrentRef.current.copy(SCRATCH_LOOK)
+      state.camera.lookAt(lookCurrentRef.current)
+
+      if (u >= 1 && !phaseAdvancedRef.current) {
+        phaseAdvancedRef.current = true
+        onIntroPhaseChange?.('intro_lid_close')
+      }
+      return
+    }
+
+    // Beat 3: Smoothly close laptop lid & fire soft mechanical latch SFX (1.70s)
+    if (introPhase === 'intro_lid_close') {
+      phaseElapsedRef.current += introDt
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.lidClose, 0, 1)
+      onEyelidClosure?.(0)
+
+      const lidU =
+        u < 0.08 ? 0 : u >= 0.86 ? 1 : smoothstep01((u - 0.08) / (0.86 - 0.08))
+      if (laptopCloseProgressRef) {
+        laptopCloseProgressRef.current = lidU
+      }
+      if (u >= 0.86 && !lidCloseSfxFiredRef.current) {
+        lidCloseSfxFiredRef.current = true
+        onIntroLaptopClose?.()
+      }
+
+      state.camera.position.copy(SEATED_POS)
+      lookCurrentRef.current.copy(SEATED_LAPTOP_LOOK)
       state.camera.lookAt(lookCurrentRef.current)
 
       if (u >= 1 && !phaseAdvancedRef.current) {
@@ -265,31 +376,25 @@ export default function CameraRig({
       return
     }
 
+    // Beat 4: Stand up (0..0.22), walk to bookshelf scanning LEFT_BOOKS -> RIGHT_BOOKS before panning to ramen shop (4.30s)
     if (introPhase === 'intro_walk') {
       phaseElapsedRef.current += introDt
-      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / INTRO_TIMINGS.walk, 0, 1)
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.walk, 0, 1)
       onEyelidClosure?.(0)
 
       if (u < 0.22) {
         const standU = smoothstep01(u / 0.22)
-        state.camera.position.set(
-          SEATED_POS.x,
-          THREE.MathUtils.lerp(SEATED_POS.y, 1.60, standU),
-          SEATED_POS.z
-        )
-        SCRATCH_LOOK.copy(WALK_LOOK_START).lerp(WALK_LOOK_END, standU)
-        fovRef.current = 48
+        state.camera.position.lerpVectors(SEATED_POS, STAND_POS, standU)
+        SCRATCH_LOOK.lerpVectors(SEATED_LAPTOP_LOOK, LEFT_BOOKS_LOOK, standU)
+        fovRef.current = THREE.MathUtils.lerp(46, 50, standU)
       } else {
         const walkU = THREE.MathUtils.clamp((u - 0.22) / 0.78, 0, 1)
         const easedWalk = smootherstep01(walkU)
         WALK_POS_CURVE.getPoint(easedWalk, SCRATCH_POS)
         const bobEnv = Math.sin(walkU * Math.PI)
-        SCRATCH_POS.y += Math.abs(Math.sin(walkU * Math.PI * 5)) * 0.024 * bobEnv
-        SCRATCH_POS.x += Math.sin(walkU * Math.PI * 5) * 0.014 * bobEnv
+        SCRATCH_POS.y += Math.abs(Math.sin(walkU * Math.PI * 6)) * 0.022 * bobEnv
+        SCRATCH_POS.x += Math.sin(walkU * Math.PI * 6) * 0.012 * bobEnv
         state.camera.position.copy(SCRATCH_POS)
-
-        SCRATCH_LOOK.copy(WALK_LOOK_END).lerp(SHRINK_LOOK_TARGET, walkU)
-        fovRef.current = THREE.MathUtils.lerp(48, 50, walkU)
 
         while (
           footstepIdxRef.current < INTRO_FOOTSTEP_U.length &&
@@ -298,10 +403,47 @@ export default function CameraRig({
           footstepIdxRef.current += 1
           onIntroFootstep?.()
         }
+
+        if (walkU >= 0.32 && !approachedReportedRef.current) {
+          approachedReportedRef.current = true
+          onApproachingRamenShop?.()
+        }
+
+        if (u < 0.80) {
+          const scanU = smootherstep01((u - 0.22) / (0.80 - 0.22))
+          WALK_SCAN_CURVE.getPoint(scanU, SCRATCH_LOOK)
+        } else {
+          const panU = smootherstep01((u - 0.80) / 0.20)
+          SCRATCH_LOOK.lerpVectors(RIGHT_BOOKS_LOOK, RAMEN_SHOP_TARGET, panU)
+        }
+        fovRef.current = 50
       }
 
       lookCurrentRef.current.copy(SCRATCH_LOOK)
       state.camera.lookAt(lookCurrentRef.current)
+      if (Math.abs(state.camera.fov - fovRef.current) > 0.01) {
+        state.camera.fov = fovRef.current
+        state.camera.updateProjectionMatrix()
+      }
+
+      if (u >= 1 && !phaseAdvancedRef.current) {
+        phaseAdvancedRef.current = true
+        onIntroPhaseChange?.('intro_gaze')
+      }
+      return
+    }
+
+    // Beat 5: Settle on glowing Shirogane Ramen Shop with gentle lean-in (2.50s)
+    if (introPhase === 'intro_gaze') {
+      phaseElapsedRef.current += introDt
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.gaze, 0, 1)
+      onEyelidClosure?.(0)
+
+      const easeU = smootherstep01(u)
+      state.camera.position.lerpVectors(GAZE_START_POS, GAZE_END_POS, easeU)
+      lookCurrentRef.current.copy(RAMEN_SHOP_TARGET)
+      state.camera.lookAt(lookCurrentRef.current)
+      fovRef.current = THREE.MathUtils.lerp(50, 45, easeU)
       if (Math.abs(state.camera.fov - fovRef.current) > 0.01) {
         state.camera.fov = fovRef.current
         state.camera.updateProjectionMatrix()
@@ -314,25 +456,27 @@ export default function CameraRig({
       return
     }
 
+    // Beat 6: Lean in, close eyelids, snap to shelf progress = 0 at midpoint, reopen into shelf_ready (1.20s)
     if (introPhase === 'intro_shrink') {
       phaseElapsedRef.current += introDt
-      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / INTRO_TIMINGS.shrink, 0, 1)
+      const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.shrink, 0, 1)
 
       if (u < 0.50) {
         const subU = smoothstep01(u / 0.50)
         if (bedroomLightScaleRef) {
           bedroomLightScaleRef.current = 1 - subU
         }
-        SCRATCH_POS.lerpVectors(WALK_END_POS, SHRINK_MID_POS, subU)
+        SCRATCH_POS.lerpVectors(GAZE_END_POS, SHRINK_END_POS, subU)
         state.camera.position.copy(SCRATCH_POS)
-        lookCurrentRef.current.copy(SHRINK_LOOK_TARGET)
+        lookCurrentRef.current.copy(RAMEN_SHOP_TARGET)
         state.camera.lookAt(lookCurrentRef.current)
-        state.camera.rotation.z = Math.sin(u * Math.PI * 2) * 0.014
-        fovRef.current = 50 + 10 * Math.sin(subU * Math.PI * 0.85)
+        state.camera.rotation.z = Math.sin(u * Math.PI * 2) * 0.012
+        fovRef.current = 45 + 9 * Math.sin(subU * Math.PI * 0.85)
         state.camera.fov = fovRef.current
         state.camera.updateProjectionMatrix()
 
-        const closeU = u < 0.36 ? 0 : smoothstep01((u - 0.36) / 0.14)
+        const closeU =
+          u < 0.18 ? 0 : u >= 0.48 ? 1 : smoothstep01((u - 0.18) / (0.48 - 0.18))
         onEyelidClosure?.(closeU)
       } else {
         if (!shrinkHalfReportedRef.current) {
@@ -343,10 +487,17 @@ export default function CameraRig({
           if (bedroomWrapperRef?.current) {
             bedroomWrapperRef.current.visible = false
           }
+          if (laptopCloseProgressRef) {
+            laptopCloseProgressRef.current = 0
+          }
+          if (laptopLookoutRef) {
+            laptopLookoutRef.current = true
+          }
           snapToShelfProgress(state, 0)
           onShrinkHalfway?.()
         }
-        const openU = u < 0.85 ? 1 - smoothstep01((u - 0.50) / 0.35) : 0
+        const openU =
+          u <= 0.52 ? 1 : u >= 0.90 ? 0 : 1 - smoothstep01((u - 0.52) / (0.90 - 0.52))
         onEyelidClosure?.(openU)
       }
 
@@ -485,4 +636,4 @@ export default function CameraRig({
   })
 
   return null
-}
+})

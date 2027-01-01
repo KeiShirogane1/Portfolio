@@ -60,7 +60,7 @@ function createWispSeeds() {
   return seeds
 }
 
-function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef }) {
+function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef, interiorActiveRef }) {
   const meshRef = useRef(null)
   const simTimeRef = useRef(0)
   const stirBoostRef = useRef(0)
@@ -122,8 +122,9 @@ function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef 
   }, [geometry, material])
 
   useFrame((state, delta) => {
+    if (interiorActiveRef && !interiorActiveRef.current) return
     const mesh = meshRef.current
-    if (!mesh) return
+    if (!mesh || !mesh.visible) return
 
     const dt = Math.min(delta, 0.05)
     if (!reducedMotion) {

@@ -185,6 +185,7 @@ export default memo(function RamenScene({
   onEyelidClosure,
   onIntroPhaseChange,
   onIntroFootstep,
+  onIntroLaptopClose,
   onTextureProgress,
   onBaseReady,
   onSuspenseMounted,
@@ -193,16 +194,27 @@ export default memo(function RamenScene({
 }) {
   const { gl, scene } = useThree()
   const [textures, setTextures] = useState(null)
-  const [shrinkPastHalf, setShrinkPastHalf] = useState(false)
-  const [pastBedroomThreshold, setPastBedroomThreshold] = useState(false)
 
   const chefStirringRef = useRef(true)
   const lastReportedStirringRef = useRef(null)
   const bedroomLightScaleRef = useRef(1)
   const bedroomWrapperRef = useRef(null)
+  const laptopCloseProgressRef = useRef(0)
+  const laptopLookoutRef = useRef(false)
+  const bedroomVisibleRef = useRef(true)
+  const interiorVisibleRef = useRef(true)
+  const reflectorActiveRef = useRef(false)
+  const approachingShopRef = useRef(false)
+  const shrinkPastHalfRef = useRef(false)
+
   const hemiLightRef = useRef(null)
-  const dirLightRef = useRef(null)
+  const spotLightRef = useRef(null)
   const overheadLightRef = useRef(null)
+  const interiorCounterLightRef = useRef(null)
+  const kitchenHoodLightRef = useRef(null)
+  const dirLightRef = useRef(null)
+  const bedroomDeskLightRef = useRef(null)
+  const bedroomBedsideLightRef = useRef(null)
 
   const onTextureProgressRef = useRef(onTextureProgress)
   const onBaseReadyRef = useRef(onBaseReady)
@@ -215,24 +227,35 @@ export default memo(function RamenScene({
   }, [onTextureProgress, onBaseReady, onChefStirringChange])
 
   useEffect(() => {
-    if (introPhase !== 'intro_shrink') {
-      setShrinkPastHalf(false)
+    if (introPhase === 'loading' || introPhase === 'intro_blink' || introPhase === 'intro_seated' || introPhase === 'intro_lid_close') {
+      approachingShopRef.current = false
+      shrinkPastHalfRef.current = false
+    } else if (introPhase === 'intro_gaze') {
+      approachingShopRef.current = true
+      shrinkPastHalfRef.current = false
+    } else if (introPhase === 'shelf_ready') {
+      approachingShopRef.current = true
+      shrinkPastHalfRef.current = true
     }
   }, [introPhase, introResetNonce])
 
-  const handleShrinkHalfway = useCallback(() => {
-    setShrinkPastHalf(true)
+  const handleApproachingRamenShop = useCallback(() => {
+    approachingShopRef.current = true
   }, [])
 
-  const isIntroBedroomActive =
-    introPhase === 'loading' ||
+  const handleShrinkHalfway = useCallback(() => {
+    shrinkPastHalfRef.current = true
+    approachingShopRef.current = true
+  }, [])
+
+  const isBedroomOnlyIntro =
     introPhase === 'intro_blink' ||
     introPhase === 'intro_seated' ||
-    introPhase === 'intro_walk' ||
-    (introPhase === 'intro_shrink' && !shrinkPastHalf)
+    introPhase === 'intro_lid_close'
 
   const bedroomVisible =
-    isIntroBedroomActive || pastBedroomThreshold || scrollProgress >= 0.42
+    introPhase !== 'shelf_ready' || scrollProgress >= 0.42
+  const interiorVisible = !sceneReady || !isBedroomOnlyIntro
 
   const maxAnisotropy = useMemo(
     () => Math.min(16, gl.capabilities.getMaxAnisotropy()),
@@ -308,7 +331,11 @@ export default memo(function RamenScene({
       onBaseReadyRef.current?.()
     }
 
-    initSceneBase()
+    initSceneBase().catch((err) => {
+      if (!cancelled) {
+        console.error('[ramen] initSceneBase failed:', err)
+      }
+    })
 
     return () => {
       cancelled = true
@@ -323,7 +350,7 @@ export default memo(function RamenScene({
     }
   }, [gl, scene, maxAnisotropy])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
 
     const currentStir = Boolean(chefStirringRef.current)
@@ -333,41 +360,133 @@ export default memo(function RamenScene({
     }
 
     const t = currentProgressRef?.current ?? 0
-    const nextPast = t >= 0.42
-    if (nextPast !== pastBedroomThreshold) {
-      setPastBedroomThreshold(nextPast)
-    }
+    const insidePastThreshold = t >= 0.42
+    const shrinkHalf = shrinkPastHalfRef.current
+    const approached = approachingShopRef.current
 
-    const introBedroomNow =
+    const inIntroBedroom =
       introPhase === 'loading' ||
       introPhase === 'intro_blink' ||
       introPhase === 'intro_seated' ||
+      introPhase === 'intro_lid_close' ||
       introPhase === 'intro_walk' ||
-      (introPhase === 'intro_shrink' && !shrinkPastHalf)
+      introPhase === 'intro_gaze' ||
+      (introPhase === 'intro_shrink' && !shrinkHalf)
 
-    const bedroomActiveNow = introBedroomNow || nextPast || scrollProgress >= 0.42
+    // Hard-cull Ramen Shop interior & planar floor mirror during bedroom Beats 1–3 (desk close-up)
+    const inStrictBedroomOnly =
+      sceneReady &&
+      (introPhase === 'intro_blink' ||
+        introPhase === 'intro_seated' ||
+        introPhase === 'intro_lid_close')
+
+    const bedroomActiveNow = inIntroBedroom || insidePastThreshold || scrollProgress >= 0.42
+    const interiorActiveNow = !inStrictBedroomOnly
+
+    bedroomVisibleRef.current = bedroomActiveNow
+    interiorVisibleRef.current = interiorActiveNow
+
+    // Gate planar floor reflection strictly to shelf_ready when looking toward the shop floor (zero wasted FBO pass during 14.2s intro or bedroom lookout!)
+    state.camera.getWorldDirection(SCRATCH_CAM_FWD)
+    const lookingOutToBedroom = insidePastThreshold && SCRATCH_CAM_FWD.z >= 0.42
+    reflectorActiveRef.current =
+      sceneReady && introPhase === 'shelf_ready' && !lookingOutToBedroom
+
     if (bedroomWrapperRef.current) {
       bedroomWrapperRef.current.visible = bedroomActiveNow
     }
 
-    // Attenuate ambient & overhead shelf spill during bedroom intro so laptop & desk lamp dominate
-    const isIntroMode = introPhase !== 'shelf_ready' && !shrinkPastHalf
-    const targetHemi = isIntroMode ? 0.14 : 0.72
-    const targetDir = isIntroMode ? 0.16 : 0.95
-    const targetEnv = isIntroMode ? 0.10 : 0.38
-    const targetOverhead = isIntroMode ? 1.2 : nextPast ? 1.8 : 9.0
+    // Strict <= 6 active lights budget across every phase while giving the dark rainy bedroom rich amber glow
+    const deskLightScale = bedroomLightScaleRef.current
     const lightBlend = 1 - Math.exp(-10 * dt)
 
-    if (hemiLightRef.current) {
-      hemiLightRef.current.intensity += (targetHemi - hemiLightRef.current.intensity) * lightBlend
+    let targetHemi = 0.72
+    let targetDir = 0.95
+    let targetEnv = 0.38
+    let targetSpot = 15
+    let targetOverhead = 9.0
+    let targetCounter = 4.2
+    let targetKitchen = 3.6
+    let targetBedroomDesk = 0
+    let targetBedroomBedside = 0
+
+    if (!sceneReady) {
+      // Pre-warm all core shaders before loader dismisses (6 active lights)
+      targetBedroomDesk = 7.4
+      targetOverhead = 0
+    } else if (inStrictBedroomOnly) {
+      // Beats 1–3 & early Beat 4: 4 active lights (ZERO shop shadow pass!)
+      targetHemi = 0.44
+      targetDir = 0.38
+      targetEnv = 0.14
+      targetSpot = 0
+      targetOverhead = 0
+      targetCounter = 0
+      targetKitchen = 0
+      targetBedroomDesk = 8.4 * deskLightScale
+      targetBedroomBedside = 3.8 * deskLightScale
+    } else if (inIntroBedroom) {
+      // Late Beat 4 (approaching shop) + Beat 5 (gaze) + Beat 6 first half (shrink): 6 active lights
+      targetHemi = 0.48
+      targetDir = 0.52
+      targetEnv = 0.22
+      targetSpot = 13.5
+      targetOverhead = 5.5
+      targetCounter = 3.8
+      targetKitchen = 0
+      targetBedroomDesk = 5.2 * deskLightScale
+      targetBedroomBedside = 0
+    } else if (insidePastThreshold) {
+      // Inside Ramen Shop & looking out into bedroom through noren curtains: 6 active lights
+      // (swap unseen exterior overhead shelf light -> warm bedroom desk lamp!)
+      targetHemi = 0.72
+      targetDir = 0.85
+      targetEnv = 0.36
+      targetSpot = 15
+      targetOverhead = 0
+      targetCounter = 4.2
+      targetKitchen = 3.6
+      targetBedroomDesk = 7.8
+      targetBedroomBedside = 0
+    } else {
+      // Exterior shelf framing (t < 0.42): exact 6 original shop lights
+      targetHemi = 0.72
+      targetDir = 0.95
+      targetEnv = 0.38
+      targetSpot = 15
+      targetOverhead = 9.0
+      targetCounter = 4.2
+      targetKitchen = 3.6
+      targetBedroomDesk = 0
+      targetBedroomBedside = 0
     }
-    if (dirLightRef.current) {
-      dirLightRef.current.intensity += (targetDir - dirLightRef.current.intensity) * lightBlend
+
+    const updateLight = (ref, target, snapZero = false) => {
+      const l = ref.current
+      if (!l) return
+      if (snapZero && target <= 0.001) {
+        l.intensity = 0
+        l.visible = false
+        return
+      }
+      l.intensity += (target - l.intensity) * lightBlend
+      if (l.intensity < 0.01 && target <= 0.001) {
+        l.intensity = 0
+        l.visible = false
+      } else {
+        l.visible = true
+      }
     }
-    if (overheadLightRef.current) {
-      overheadLightRef.current.intensity +=
-        (targetOverhead - overheadLightRef.current.intensity) * lightBlend
-    }
+
+    updateLight(hemiLightRef, targetHemi)
+    updateLight(dirLightRef, targetDir)
+    updateLight(spotLightRef, targetSpot, true)
+    updateLight(overheadLightRef, targetOverhead, true)
+    updateLight(interiorCounterLightRef, targetCounter, true)
+    updateLight(kitchenHoodLightRef, targetKitchen, true)
+    updateLight(bedroomDeskLightRef, targetBedroomDesk, true)
+    updateLight(bedroomBedsideLightRef, targetBedroomBedside, true)
+
     scene.environmentIntensity += (targetEnv - scene.environmentIntensity) * lightBlend
   })
 
@@ -382,6 +501,7 @@ export default memo(function RamenScene({
       {/* Single shadow-casting SpotLight illuminating entrance nook & counter */}
       <primitive object={spotTarget} position={[0.14, 0.88, -2.32]} />
       <spotLight
+        ref={spotLightRef}
         position={[-0.5, 2.48, -0.88]}
         target={spotTarget}
         color="#FFE2BA"
@@ -412,6 +532,7 @@ export default memo(function RamenScene({
 
       {/* Interior counter/chochin warm fill */}
       <pointLight
+        ref={interiorCounterLightRef}
         position={[-0.08, 1.66, -2.05]}
         color="#FF7838"
         intensity={4.2}
@@ -422,6 +543,7 @@ export default memo(function RamenScene({
 
       {/* Kitchen hood warm fill */}
       <pointLight
+        ref={kitchenHoodLightRef}
         position={[0.88, 1.66, -2.52]}
         color="#FFD294"
         intensity={3.6}
@@ -430,7 +552,31 @@ export default memo(function RamenScene({
         castShadow={false}
       />
 
-      {/* Cool moonlit rim light for anime three-point depth (total lights = 6, 1 shadow caster) */}
+      {/* Warm amber bedroom desk-lamp key light (swaps with overheadLight so active lights <= 6) */}
+      <pointLight
+        ref={bedroomDeskLightRef}
+        position={[-1.82, 1.24, 5.18]}
+        color="#FFBA6C"
+        intensity={0}
+        visible={false}
+        distance={9.0}
+        decay={1.7}
+        castShadow={false}
+      />
+
+      {/* Warm bedroom bedside fill active ONLY during Beats 1–3 when shop lights are off */}
+      <pointLight
+        ref={bedroomBedsideLightRef}
+        position={[1.52, 0.98, 5.82]}
+        color="#FFA24E"
+        intensity={0}
+        visible={false}
+        distance={6.2}
+        decay={1.8}
+        castShadow={false}
+      />
+
+      {/* Cool moonlit rim light for anime three-point depth (max 6 active lights at any moment) */}
       <directionalLight
         ref={dirLightRef}
         position={[-2.2, 3.8, 3.4]}
@@ -452,11 +598,15 @@ export default memo(function RamenScene({
         introResetNonce={introResetNonce}
         bedroomLightScaleRef={bedroomLightScaleRef}
         bedroomWrapperRef={bedroomWrapperRef}
+        laptopCloseProgressRef={laptopCloseProgressRef}
+        laptopLookoutRef={laptopLookoutRef}
         onProgressSnapshot={onProgressSnapshot}
         onPassNoren={onPassNoren}
         onEyelidClosure={onEyelidClosure}
         onIntroPhaseChange={onIntroPhaseChange}
         onIntroFootstep={onIntroFootstep}
+        onIntroLaptopClose={onIntroLaptopClose}
+        onApproachingRamenShop={handleApproachingRamenShop}
         onShrinkHalfway={handleShrinkHalfway}
       />
 
@@ -482,20 +632,31 @@ export default memo(function RamenScene({
                 reducedMotion={reducedMotion}
                 quality={quality}
                 lightScaleRef={bedroomLightScaleRef}
+                laptopCloseProgressRef={laptopCloseProgressRef}
+                laptopLookoutRef={laptopLookoutRef}
               />
             </group>
             <KomainuStatues textures={textures} />
-            <RamenInterior textures={textures} reducedMotion={reducedMotion} quality={quality} />
+            <RamenInterior
+              textures={textures}
+              reducedMotion={reducedMotion}
+              quality={quality}
+              perfDegraded={quality?.perfDegraded}
+              interiorActiveRef={interiorVisibleRef}
+              reflectorActiveRef={reflectorActiveRef}
+            />
             <Companions
               textures={textures}
               reducedMotion={reducedMotion}
               onCompanionSfx={onCompanionSfx}
+              interiorActiveRef={interiorVisibleRef}
             />
             <RamenChef
               textures={textures}
               reducedMotion={reducedMotion}
               chefStirringRef={chefStirringRef}
               onChefEvent={onChefEvent}
+              interiorActiveRef={interiorVisibleRef}
             />
             <SceneReadyProbe
               onSuspenseMounted={onSuspenseMounted}
@@ -509,8 +670,14 @@ export default memo(function RamenScene({
             reducedMotion={reducedMotion}
             quality={quality}
             chefStirringRef={chefStirringRef}
+            interiorActiveRef={interiorVisibleRef}
           />
-          <VolumetricShafts textures={textures} reducedMotion={reducedMotion} quality={quality} />
+          <VolumetricShafts
+            textures={textures}
+            reducedMotion={reducedMotion}
+            quality={quality}
+            interiorActiveRef={interiorVisibleRef}
+          />
           <CounterRadio
             textures={textures}
             radioPlaying={radioPlaying}
@@ -540,7 +707,14 @@ export default memo(function RamenScene({
         </>
       )}
 
-      <ViewConeCuller sceneReady={sceneReady} bedroomVisible={bedroomVisible} />
+      <ViewConeCuller
+        sceneReady={sceneReady}
+        bedroomVisible={bedroomVisible}
+        interiorVisible={interiorVisible}
+        bedroomVisibleRef={bedroomVisibleRef}
+        interiorVisibleRef={interiorVisibleRef}
+        introPhase={introPhase}
+      />
       <RamenEffects quality={quality} />
     </>
   )
