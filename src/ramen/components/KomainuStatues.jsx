@@ -108,7 +108,7 @@ function mergePedestalParts(parts) {
   return merged
 }
 
-const KomainuModels = memo(function KomainuModels() {
+const KomainuModels = memo(function KomainuModels({ ungyoAssets, agyoAssets, materials }) {
   const modelsRootRef = useRef(null)
   const ungyoGltf = useGLTF(MODEL_PATHS['un-gyo'], DRACO_PATH)
   const agyoGltf = useGLTF(MODEL_PATHS['a-gyo'], DRACO_PATH)
@@ -130,20 +130,30 @@ const KomainuModels = memo(function KomainuModels() {
     })
   }, [statueScenes])
 
+  const statueGroups = [
+    { st: STATUE_CONFIGS[0], groupName: 'Komainu_ungyo', geo: ungyoAssets },
+    { st: STATUE_CONFIGS[1], groupName: 'Komainu_agyo', geo: agyoAssets },
+  ]
+
   return (
     <group ref={modelsRootRef} name="KomainuModelsRoot">
-      {STATUE_CONFIGS.map((st) => (
-        <group
-          key={st.id}
-          name={`KomainuSculpture_${st.id}`}
-          position={[st.x, 0, st.z]}
-          rotation={[0, st.rotY, 0]}
-        >
-          <primitive
-            object={statueScenes[st.id]}
-            position={[0, STATUE_MOUNT_Y, 0]}
-            scale={STATUE_SCALE}
-          />
+      {statueGroups.map(({ st, groupName, geo }) => (
+        <group key={st.id} name={groupName}>
+          <mesh geometry={geo.shadowsGeo} material={materials.shadowMat} />
+          <mesh geometry={geo.mossyCapsGeo} material={materials.mossyCapMat} receiveShadow />
+          <mesh geometry={geo.shaftsGeo} material={materials.graniteMat} receiveShadow />
+          <mesh geometry={geo.plaquesGeo} material={materials.shaftFrontMat} receiveShadow />
+          <group
+            name={`KomainuSculpture_${st.id}`}
+            position={[st.x, 0, st.z]}
+            rotation={[0, st.rotY, 0]}
+          >
+            <primitive
+              object={statueScenes[st.id]}
+              position={[0, STATUE_MOUNT_Y, 0]}
+              scale={STATUE_SCALE}
+            />
+          </group>
         </group>
       ))}
     </group>
@@ -154,26 +164,25 @@ function KomainuStatues({ textures }) {
   const rootRef = useRef(null)
 
   const assets = useMemo(() => {
-    // 3-tier pedestal geometries merged across both statues (y in [0.000, 0.480])
+    // 3-tier pedestal geometries per statue (y in [0.000, 0.480]) so each Komainu culls independently
     const shadowGeo = new THREE.PlaneGeometry(0.48, 0.48)
     const bottomPlinthGeo = createBeveledSlabGeometry(0.36, 0.07, 0.36, 0.008)
     const shaftGeo = new THREE.BoxGeometry(0.28, 0.33, 0.28)
     const plaqueGeo = new THREE.PlaneGeometry(0.258, 0.305)
     const mossyCapGeo = createBeveledSlabGeometry(0.35, 0.08, 0.35, 0.007)
 
-    const shadowsMergedGeo = mergePedestalParts(
-      STATUE_CONFIGS.map((st) => ({
-        geo: shadowGeo,
-        baseX: st.x,
-        baseZ: st.z,
-        rotY: st.rotY,
-        localPos: [0, 0.002, 0],
-        localRot: [-Math.PI / 2, 0, 0],
-      }))
-    )
-
-    const mossyCapsMergedGeo = mergePedestalParts(
-      STATUE_CONFIGS.flatMap((st) => [
+    const buildStatuePedestal = (st) => ({
+      shadowsGeo: mergePedestalParts([
+        {
+          geo: shadowGeo,
+          baseX: st.x,
+          baseZ: st.z,
+          rotY: st.rotY,
+          localPos: [0, 0.002, 0],
+          localRot: [-Math.PI / 2, 0, 0],
+        },
+      ]),
+      mossyCapsGeo: mergePedestalParts([
         {
           geo: bottomPlinthGeo,
           baseX: st.x,
@@ -188,28 +197,29 @@ function KomainuStatues({ textures }) {
           rotY: st.rotY,
           localPos: [0, 0.44, 0],
         },
-      ])
-    )
+      ]),
+      shaftsGeo: mergePedestalParts([
+        {
+          geo: shaftGeo,
+          baseX: st.x,
+          baseZ: st.z,
+          rotY: st.rotY,
+          localPos: [0, 0.235, 0],
+        },
+      ]),
+      plaquesGeo: mergePedestalParts([
+        {
+          geo: plaqueGeo,
+          baseX: st.x,
+          baseZ: st.z,
+          rotY: st.rotY,
+          localPos: [0, 0.235, 0.141],
+        },
+      ]),
+    })
 
-    const shaftsMergedGeo = mergePedestalParts(
-      STATUE_CONFIGS.map((st) => ({
-        geo: shaftGeo,
-        baseX: st.x,
-        baseZ: st.z,
-        rotY: st.rotY,
-        localPos: [0, 0.235, 0],
-      }))
-    )
-
-    const plaquesMergedGeo = mergePedestalParts(
-      STATUE_CONFIGS.map((st) => ({
-        geo: plaqueGeo,
-        baseX: st.x,
-        baseZ: st.z,
-        rotY: st.rotY,
-        localPos: [0, 0.235, 0.141],
-      }))
-    )
+    const ungyoAssets = buildStatuePedestal(STATUE_CONFIGS[0])
+    const agyoAssets = buildStatuePedestal(STATUE_CONFIGS[1])
 
     shadowGeo.dispose()
     bottomPlinthGeo.dispose()
@@ -260,27 +270,31 @@ function KomainuStatues({ textures }) {
     })
 
     return {
-      shadowsMergedGeo,
-      mossyCapsMergedGeo,
-      shaftsMergedGeo,
-      plaquesMergedGeo,
-      graniteMat,
-      shaftFrontMat,
-      mossyCapMat,
-      shadowMat,
+      ungyoAssets,
+      agyoAssets,
+      materials: {
+        graniteMat,
+        shaftFrontMat,
+        mossyCapMat,
+        shadowMat,
+      },
     }
   }, [textures])
 
   useEffect(() => {
     return () => {
-      assets.shadowsMergedGeo.dispose()
-      assets.mossyCapsMergedGeo.dispose()
-      assets.shaftsMergedGeo.dispose()
-      assets.plaquesMergedGeo.dispose()
-      assets.graniteMat.dispose()
-      assets.shaftFrontMat.dispose()
-      assets.mossyCapMat.dispose()
-      assets.shadowMat.dispose()
+      assets.ungyoAssets.shadowsGeo.dispose()
+      assets.ungyoAssets.mossyCapsGeo.dispose()
+      assets.ungyoAssets.shaftsGeo.dispose()
+      assets.ungyoAssets.plaquesGeo.dispose()
+      assets.agyoAssets.shadowsGeo.dispose()
+      assets.agyoAssets.mossyCapsGeo.dispose()
+      assets.agyoAssets.shaftsGeo.dispose()
+      assets.agyoAssets.plaquesGeo.dispose()
+      assets.materials.graniteMat.dispose()
+      assets.materials.shaftFrontMat.dispose()
+      assets.materials.mossyCapMat.dispose()
+      assets.materials.shadowMat.dispose()
     }
   }, [assets])
 
@@ -295,17 +309,11 @@ function KomainuStatues({ textures }) {
 
   return (
     <group ref={rootRef} name="KomainuStatues">
-      {/* Baked contact shadows on shelf surface */}
-      <mesh geometry={assets.shadowsMergedGeo} material={assets.shadowMat} />
-
-      {/* Tier 1 & Tier 3: Bottom dark plinths + overhanging mossy caps */}
-      <mesh geometry={assets.mossyCapsMergedGeo} material={assets.mossyCapMat} receiveShadow />
-
-      {/* Tier 2: Middle shafts + recessed front tablets engraved with "献" */}
-      <mesh geometry={assets.shaftsMergedGeo} material={assets.graniteMat} receiveShadow />
-      <mesh geometry={assets.plaquesMergedGeo} material={assets.shaftFrontMat} receiveShadow />
-
-      <KomainuModels />
+      <KomainuModels
+        ungyoAssets={assets.ungyoAssets}
+        agyoAssets={assets.agyoAssets}
+        materials={assets.materials}
+      />
     </group>
   )
 }

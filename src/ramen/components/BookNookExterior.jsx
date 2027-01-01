@@ -124,6 +124,7 @@ function mergeTransformedGeos(parts) {
 
 function BookNookExterior({ textures, reducedMotion = false }) {
   const rootRef = useRef(null)
+  const norenGroupRef = useRef(null)
   const norenRefs = useRef([])
   const awningRef = useRef(null)
   const bracketRef = useRef(null)
@@ -181,10 +182,8 @@ function BookNookExterior({ textures, reducedMotion = false }) {
       toneMapped: false,
     })
 
-    const shelfPlanksGeo = mergeBoxParts([
-      { pos: [0, -0.07, 0.21], size: [17.0, 0.14, 2.12] },
-      { pos: [0, 3.64, -2.35], size: [17.0, 0.16, 7.2] },
-    ])
+    const shelfBottomPlankGeo = new THREE.BoxGeometry(17.0, 0.14, 2.12)
+    const shelfTopOverhangGeo = new THREE.BoxGeometry(17.0, 0.16, 7.2)
     const antiVoidBackdropGeo = mergeBoxParts([
       { pos: [-5.14, 1.34, -0.8], size: [7.72, 2.68, 0.04] },
       { pos: [5.14, 1.34, -0.8], size: [7.72, 2.68, 0.04] },
@@ -234,7 +233,8 @@ function BookNookExterior({ textures, reducedMotion = false }) {
       lampHardwareMat,
       lampInnerMat,
       lampBulbMat,
-      shelfPlanksGeo,
+      shelfBottomPlankGeo,
+      shelfTopOverhangGeo,
       antiVoidBackdropGeo,
       bookcaseBodiesGeo,
       darkBookcaseTrimGeo,
@@ -256,7 +256,8 @@ function BookNookExterior({ textures, reducedMotion = false }) {
       instancedAssets.lampHardwareMat.dispose()
       instancedAssets.lampInnerMat.dispose()
       instancedAssets.lampBulbMat.dispose()
-      instancedAssets.shelfPlanksGeo.dispose()
+      instancedAssets.shelfBottomPlankGeo.dispose()
+      instancedAssets.shelfTopOverhangGeo.dispose()
       instancedAssets.antiVoidBackdropGeo.dispose()
       instancedAssets.bookcaseBodiesGeo.dispose()
       instancedAssets.darkBookcaseTrimGeo.dispose()
@@ -367,6 +368,8 @@ function BookNookExterior({ textures, reducedMotion = false }) {
   }, [])
 
   useFrame((state, delta) => {
+    if (norenGroupRef.current && !norenGroupRef.current.visible) return
+
     const dt = Math.min(delta, 0.05)
     const elapsed = state.clock.elapsedTime
     const damp = 1 - Math.exp(-7.0 * dt)
@@ -412,53 +415,83 @@ function BookNookExterior({ textures, reducedMotion = false }) {
 
   return (
     <group ref={rootRef} name="BookNookExterior">
-      {/* Merged Bottom Bookshelf Plank + Top Bookshelf Overhang */}
-      <mesh geometry={instancedAssets.shelfPlanksGeo} receiveShadow>
-        <meshStandardMaterial
-          map={textures?.shelfWood?.map || null}
-          normalMap={textures?.shelfWood?.normalMap || null}
-          normalScale={SHELF_NORMAL_SCALE}
-          roughnessMap={textures?.shelfWood?.roughnessMap || null}
-          roughness={shelfHasRoughness ? 1.0 : 0.58}
-          metalness={0.03}
-        />
-      </mesh>
+      {/* Cullable Sub-Zone 1: Main Bookshelf Facade, Bottom Plank, Lamp & Cabinets */}
+      <group name="BookNook_ShelfFacade">
+        <mesh position={[0, -0.07, 0.21]} geometry={instancedAssets.shelfBottomPlankGeo} receiveShadow>
+          <meshStandardMaterial
+            map={textures?.shelfWood?.map || null}
+            normalMap={textures?.shelfWood?.normalMap || null}
+            normalScale={SHELF_NORMAL_SCALE}
+            roughnessMap={textures?.shelfWood?.roughnessMap || null}
+            roughness={shelfHasRoughness ? 1.0 : 0.58}
+            metalness={0.03}
+          />
+        </mesh>
 
-      {/* Overhead Bookshelf Lamp Fixture under y = 3.56 overhang */}
-      <group name="OverheadBookshelfLamp" position={[-0.38, 3.44, 0.92]}>
-        <mesh geometry={instancedAssets.lampHardwareGeo} material={instancedAssets.lampHardwareMat} />
-        <group rotation={[0.14, 0, -0.10]}>
-          <mesh position={[0, -0.014, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.095, 16]} />
-            <primitive object={instancedAssets.lampInnerMat} attach="material" />
-          </mesh>
-          <mesh position={[0, -0.024, 0]} geometry={instancedAssets.lampBulbGeo} material={instancedAssets.lampBulbMat} />
+        {/* Overhead Bookshelf Lamp Fixture under y = 3.56 overhang */}
+        <group name="OverheadBookshelfLamp" position={[-0.38, 3.44, 0.92]}>
+          <mesh geometry={instancedAssets.lampHardwareGeo} material={instancedAssets.lampHardwareMat} />
+          <group rotation={[0.14, 0, -0.10]}>
+            <mesh position={[0, -0.014, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.095, 16]} />
+              <primitive object={instancedAssets.lampInnerMat} attach="material" />
+            </mesh>
+            <mesh position={[0, -0.024, 0]} geometry={instancedAssets.lampBulbGeo} material={instancedAssets.lampBulbMat} />
+          </group>
         </group>
+
+        {/* Merged Rear Shelf Anti-Void Backdrop: Left + Right + Upper Alcove */}
+        <mesh geometry={instancedAssets.antiVoidBackdropGeo} receiveShadow>
+          <meshStandardMaterial color="#211915" roughness={0.92} metalness={0.02} />
+        </mesh>
+
+        {/* Merged Lower & Upper Bookcase Cabinet Bodies */}
+        <mesh geometry={instancedAssets.bookcaseBodiesGeo} receiveShadow>
+          <meshStandardMaterial
+            map={textures?.cedarWood?.map || null}
+            normalMap={textures?.cedarWood?.normalMap || null}
+            normalScale={CABINET_NORMAL_SCALE}
+            roughnessMap={textures?.cedarWood?.roughnessMap || null}
+            color="#ffffff"
+            vertexColors
+            roughness={cedarHasRoughness ? 1.0 : 0.85}
+            metalness={0.02}
+          />
+        </mesh>
+
+        {/* Merged Dark Bookcase Front Lips & Outer Back Cap */}
+        <mesh geometry={instancedAssets.darkBookcaseTrimGeo} receiveShadow>
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.84} metalness={0.02} />
+        </mesh>
+
+        {/* Instanced Brass Corner Brackets & Shelf Edge Joinery Dowels */}
+        <instancedMesh
+          ref={bracketRef}
+          name="BookshelfBrassBrackets"
+          args={[instancedAssets.bracketGeo, instancedAssets.bracketMat, BRASS_BRACKETS.length]}
+          frustumCulled={false}
+        />
+        <instancedMesh
+          ref={dowelRef}
+          name="BookshelfJoineryDowels"
+          args={[instancedAssets.dowelGeo, instancedAssets.dowelMat, dowelCount]}
+          frustumCulled={false}
+        />
       </group>
 
-      {/* Merged Rear Shelf Anti-Void Backdrop: Left + Right + Upper Alcove */}
-      <mesh geometry={instancedAssets.antiVoidBackdropGeo} receiveShadow>
-        <meshStandardMaterial color="#211915" roughness={0.92} metalness={0.02} />
-      </mesh>
-
-      {/* Merged Lower & Upper Bookcase Cabinet Bodies */}
-      <mesh geometry={instancedAssets.bookcaseBodiesGeo} receiveShadow>
-        <meshStandardMaterial
-          map={textures?.cedarWood?.map || null}
-          normalMap={textures?.cedarWood?.normalMap || null}
-          normalScale={CABINET_NORMAL_SCALE}
-          roughnessMap={textures?.cedarWood?.roughnessMap || null}
-          color="#ffffff"
-          vertexColors
-          roughness={cedarHasRoughness ? 1.0 : 0.85}
-          metalness={0.02}
-        />
-      </mesh>
-
-      {/* Merged Dark Bookcase Front Lips & Outer Back Cap */}
-      <mesh geometry={instancedAssets.darkBookcaseTrimGeo} receiveShadow>
-        <meshStandardMaterial color="#ffffff" vertexColors roughness={0.84} metalness={0.02} />
-      </mesh>
+      {/* Cullable Sub-Zone 2: Top Bookshelf Overhang */}
+      <group name="BookNook_UpperOverhang">
+        <mesh position={[0, 3.64, -2.35]} geometry={instancedAssets.shelfTopOverhangGeo} receiveShadow>
+          <meshStandardMaterial
+            map={textures?.shelfWood?.map || null}
+            normalMap={textures?.shelfWood?.normalMap || null}
+            normalScale={SHELF_NORMAL_SCALE}
+            roughnessMap={textures?.shelfWood?.roughnessMap || null}
+            roughness={shelfHasRoughness ? 1.0 : 0.58}
+            metalness={0.03}
+          />
+        </mesh>
+      </group>
 
       {/* Book Nook Cedar Outer Casing */}
       <group name="NookOuterCasing">
@@ -475,7 +508,10 @@ function BookNookExterior({ textures, reducedMotion = false }) {
             metalness={0.04}
           />
         </mesh>
+      </group>
 
+      {/* Cullable Sub-Zone 3: Front Awning, Walnut Trim & Lightbox Sign */}
+      <group name="BookNook_LightboxAndAwning">
         {/* Pitched Entrance Awning Eave Base Plate (y >= 2.66 at z <= 0.28, rising toward z = -0.78) */}
         <mesh position={[0, 2.728, -0.26]} rotation={[AWNING_PITCH, 0, 0]} receiveShadow>
           <boxGeometry args={[2.56, 0.016, 1.05]} />
@@ -490,72 +526,58 @@ function BookNookExterior({ textures, reducedMotion = false }) {
           frustumCulled={false}
           receiveShadow
         />
-      </group>
 
-      {/* Merged Walnut Architectural Trims (Pilasters, Lintel, Sill, Lightbox Housing & Bezel, Noren Brackets) */}
-      <mesh geometry={instancedAssets.walnutTrimGeo} receiveShadow>
-        <meshStandardMaterial color="#ffffff" vertexColors roughness={0.54} metalness={0.06} />
-      </mesh>
-
-      {/* Instanced Brass Corner Brackets & Shelf Edge Joinery Dowels */}
-      <instancedMesh
-        ref={bracketRef}
-        name="BookshelfBrassBrackets"
-        args={[instancedAssets.bracketGeo, instancedAssets.bracketMat, BRASS_BRACKETS.length]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={dowelRef}
-        name="BookshelfJoineryDowels"
-        args={[instancedAssets.dowelGeo, instancedAssets.dowelMat, dowelCount]}
-        frustumCulled={false}
-      />
-
-      {/* Lightbox Sign: "シロガネ ラーメン" / "SHIROGANE RAMEN" */}
-      <group name="LightboxSign">
-        {/* Backlit acrylic face calibrated for warm emerald-gold glow without white clipping */}
-        <mesh position={[0, 2.34, 0.115]}>
-          <planeGeometry args={[2.41, 0.49]} />
-          <meshStandardMaterial
-            map={textures?.signLightbox?.map || null}
-            emissiveMap={textures?.signLightbox?.emissiveMap || null}
-            emissive="#ffe2cf"
-            emissiveIntensity={1.75}
-            roughness={0.24}
-            metalness={0.02}
-            toneMapped={false}
-          />
+        {/* Merged Walnut Architectural Trims (Pilasters, Lintel, Sill, Lightbox Housing & Bezel, Noren Brackets) */}
+        <mesh geometry={instancedAssets.walnutTrimGeo} receiveShadow>
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.54} metalness={0.06} />
         </mesh>
 
-        {/* Bottom white LED hotspot strip */}
-        <mesh position={[0, 2.085, 0.118]}>
-          <boxGeometry args={[2.38, 0.018, 0.004]} />
-          <meshStandardMaterial
-            color="#fff6ea"
-            emissive="#ffebd2"
-            emissiveIntensity={2.2}
-            roughness={0.2}
-            toneMapped={false}
-          />
-        </mesh>
+        {/* Lightbox Sign: "シロガネ ラーメン" / "SHIROGANE RAMEN" */}
+        <group name="LightboxSign">
+          {/* Backlit acrylic face calibrated for warm emerald-gold glow without white clipping */}
+          <mesh position={[0, 2.34, 0.115]}>
+            <planeGeometry args={[2.41, 0.49]} />
+            <meshStandardMaterial
+              map={textures?.signLightbox?.map || null}
+              emissiveMap={textures?.signLightbox?.emissiveMap || null}
+              emissive="#ffe2cf"
+              emissiveIntensity={1.75}
+              roughness={0.24}
+              metalness={0.02}
+              toneMapped={false}
+            />
+          </mesh>
 
-        {/* Additive radial glow halo plane kept strictly below bloom threshold */}
-        <mesh position={[0, 2.34, 0.126]} raycast={() => null}>
-          <planeGeometry args={[3.12, 1.12]} />
-          <meshBasicMaterial
-            map={textures?.glowHalo || null}
-            color="#d95826"
-            transparent
-            opacity={0.20}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
+          {/* Bottom white LED hotspot strip */}
+          <mesh position={[0, 2.085, 0.118]}>
+            <boxGeometry args={[2.38, 0.018, 0.004]} />
+            <meshStandardMaterial
+              color="#fff6ea"
+              emissive="#ffebd2"
+              emissiveIntensity={2.2}
+              roughness={0.2}
+              toneMapped={false}
+            />
+          </mesh>
+
+          {/* Additive radial glow halo plane kept strictly below bloom threshold */}
+          <mesh position={[0, 2.34, 0.126]} raycast={() => null}>
+            <planeGeometry args={[3.12, 1.12]} />
+            <meshBasicMaterial
+              map={textures?.glowHalo || null}
+              color="#d95826"
+              transparent
+              opacity={0.20}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       </group>
 
       {/* Bamboo Rod & 5 Red Cloth Noren Panels ("ラ ー メ ン 店") */}
-      <group name="NorenAssembly">
+      <group ref={norenGroupRef} name="NorenAssembly">
         {/* Bamboo hanging rod */}
         <mesh position={[0, NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ]} rotation={[0, 0, Math.PI / 2]}>
           <cylinderGeometry args={[0.016, 0.016, 2.38, 16]} />

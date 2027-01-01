@@ -856,7 +856,7 @@ function AnimeAtmosphere({ reducedMotion = false, quality }) {
 
     // 1. Animate 28 drifting sakura petals in exterior moonlit air (z in [+0.25, +2.4])
     const petalMesh = petalsRef.current
-    if (petalMesh && (!reducedMotion || !petalsStaticUploadedRef.current)) {
+    if (petalMesh && petalMesh.visible && (!reducedMotion || !petalsStaticUploadedRef.current)) {
       const { resting, drifting } = petalSeeds
       const offset = resting.length
       for (let i = 0; i < drifting.length; i += 1) {
@@ -893,7 +893,7 @@ function AnimeAtmosphere({ reducedMotion = false, quality }) {
 
     // 2. Animate glistening exterior night rain streaks (strictly outside z in [+0.35, +2.65])
     const rainMesh = rainRef.current
-    if (rainMesh) {
+    if (rainMesh && rainMesh.visible) {
       const lastRain = lastRainStateRef.current
       const skipRain =
         reducedMotion &&
@@ -941,7 +941,7 @@ function AnimeAtmosphere({ reducedMotion = false, quality }) {
       {/* Digital Matte Extension: Curved Midnight Tokyo / Shrine Alley Sky & Distant Rooftops */}
       <mesh
         name="MidnightTokyoMatteBackdrop"
-        position={[0, 3.5, 1.5]}
+        position={[0, 3.5, 0.2]}
         geometry={assets.matteGeo}
         material={assets.matteMat}
         raycast={() => null}

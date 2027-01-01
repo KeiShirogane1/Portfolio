@@ -1,5 +1,39 @@
 import * as THREE from 'three'
 
+export const HEAD_YAW_MAX = THREE.MathUtils.degToRad(105)
+export const HEAD_PITCH_MIN = THREE.MathUtils.degToRad(-18)
+export const HEAD_PITCH_MAX = THREE.MathUtils.degToRad(22)
+
+export const INTRO_TIMINGS = {
+  blink: 1.35,
+  seated: 1.15,
+  walk: 2.85,
+  shrink: 2.15,
+}
+
+export const BEDROOM_BOUNDS = {
+  xMin: -3.45,
+  xMax: 3.45,
+  zMin: 1.272,
+  zMax: 6.60,
+  floorY: 0.0,
+  ceilingY: 3.56,
+  windowXMin: -1.25,
+  windowXMax: 1.25,
+  windowYMin: 1.05,
+  windowYMax: 2.38,
+  windowZ: 6.60,
+  deskTopY: 0.75,
+  bedPos: [2.25, 0.0, 5.15],
+  deskPos: [-2.65, 0.0, 4.55],
+  chairPos: [-1.96, 0.0, 4.55],
+  laptopPos: [-2.55, 0.75, 4.55],
+  dresserPos: [0.25, 0.0, 6.12],
+  bookshelfPos: [-1.05, 0.0, 6.15],
+  lampPos: [-2.68, 0.75, 5.05],
+  plantsPos: [1.22, 0.0, 5.95],
+}
+
 export const NOOK_BOUNDS = {
   innerWidth: 2.44,
   outerWidth: 2.56,

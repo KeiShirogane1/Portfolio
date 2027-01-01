@@ -224,6 +224,8 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
     }
   }, [shadowResources])
 
+  const shibaGroupRef = useRef(null)
+  const catGroupRefs = useRef([])
   const shibaBodyRef = useRef(null)
   const contactShadowRefs = useRef([])
   const simTimeRef = useRef(0)
@@ -307,34 +309,38 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
     }
 
     // Ronin Shiba Inu body breathing, curious look-around & subtle sway
-    const shibaBody = shibaBodyRef.current
-    if (shibaBody) {
-      const baseScale = SHIBA_PLACEMENT.scale
-      shibaBody.scale.set(
-        baseScale,
-        baseScale * (1 + Math.sin(t * 2.1) * 0.012),
-        baseScale
-      )
-      shibaBody.rotation.y = Math.sin(t * 0.72) * 0.09
-      shibaBody.rotation.z = Math.sin(t * 0.55) * 0.025
-    }
+    if (!shibaGroupRef.current || shibaGroupRef.current.visible) {
+      const shibaBody = shibaBodyRef.current
+      if (shibaBody) {
+        const baseScale = SHIBA_PLACEMENT.scale
+        shibaBody.scale.set(
+          baseScale,
+          baseScale * (1 + Math.sin(t * 2.1) * 0.012),
+          baseScale
+        )
+        shibaBody.rotation.y = Math.sin(t * 0.72) * 0.09
+        shibaBody.rotation.z = Math.sin(t * 0.55) * 0.025
+      }
 
-    // Perched sparrow cheerful hop & look-around
-    const shibaBird = shibaRig.animNodes.Anim_Shiba_Bird
-    if (shibaBird?.userData?.baseTransform) {
-      const base = shibaBird.userData.baseTransform
-      shibaBird.position.y = base.pos.y + Math.abs(Math.sin(t * 2.8)) * 0.004
-      applyLocalRotationDelta(
-        shibaBird,
-        base,
-        Math.sin(t * 3.4) * 0.05,
-        Math.sin(t * 1.7) * 0.28,
-        0
-      )
+      // Perched sparrow cheerful hop & look-around
+      const shibaBird = shibaRig.animNodes.Anim_Shiba_Bird
+      if (shibaBird?.userData?.baseTransform) {
+        const base = shibaBird.userData.baseTransform
+        shibaBird.position.y = base.pos.y + Math.abs(Math.sin(t * 2.8)) * 0.004
+        applyLocalRotationDelta(
+          shibaBird,
+          base,
+          Math.sin(t * 3.4) * 0.05,
+          Math.sin(t * 1.7) * 0.28,
+          0
+        )
+      }
     }
 
     // Multi-bone lifelike feline idle movement for Luna (adult), Diana (kitten), Artemis (adult)
     for (let i = 0; i < catEntries.length; i += 1) {
+      const catGroup = catGroupRefs.current[i]
+      if (catGroup && !catGroup.visible) continue
       const entry = catEntries[i]
       const { nodes, phase, style, breathRate, tailSpeed, tailAmp, earPeriodL, earPeriodR } = entry
       const ct = t + phase
@@ -459,7 +465,8 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
     <group name="Companions">
       {/* Ronin Shiba Inu on left stool */}
       <group
-        name="Companion_ShibaRonin"
+        ref={shibaGroupRef}
+        name="ShibaRonin"
         position={SHIBA_PLACEMENT.position}
         rotation={SHIBA_PLACEMENT.rotation}
       >
@@ -482,7 +489,10 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
 
       {/* Adult Black Luna seated neatly on right red stool */}
       <group
-        name="Companion_LunaCat"
+        ref={(el) => {
+          catGroupRefs.current[0] = el
+        }}
+        name="LunaCat"
         position={CAT_PLACEMENTS.luna.position}
         rotation={CAT_PLACEMENTS.luna.rotation}
       >
@@ -503,7 +513,10 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
 
       {/* Small Silvery-Grey Kitten Diana seated playfully on far-right hinoki counter corner */}
       <group
-        name="Companion_DianaCat"
+        ref={(el) => {
+          catGroupRefs.current[1] = el
+        }}
+        name="DianaCat"
         position={CAT_PLACEMENTS.diana.position}
         rotation={CAT_PLACEMENTS.diana.rotation}
       >
@@ -524,7 +537,10 @@ const Companions = memo(function Companions({ textures, reducedMotion = false, o
 
       {/* Adult White Artemis perched alertly on front stainless counter deck */}
       <group
-        name="Companion_ArtemisCat"
+        ref={(el) => {
+          catGroupRefs.current[2] = el
+        }}
+        name="ArtemisCat"
         position={CAT_PLACEMENTS.artemis.position}
         rotation={CAT_PLACEMENTS.artemis.rotation}
       >

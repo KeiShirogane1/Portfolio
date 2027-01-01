@@ -2,7 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Canvas } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import * as THREE from 'three'
-import { computeQualityProfile, computeRamenFraming } from './constants.js'
+import {
+  HEAD_PITCH_MAX,
+  HEAD_PITCH_MIN,
+  HEAD_YAW_MAX,
+  computeQualityProfile,
+  computeRamenFraming,
+} from './constants.js'
 import { DEFAULT_MIXER_VOLUMES, RADIO_TRACKS, createRamenAudio } from './ramenAudio.js'
 import RamenScene from './RamenScene.jsx'
 import RamenHUD from './RamenHUD.jsx'
@@ -10,9 +16,6 @@ import RamenLoadingScreen from './RamenLoadingScreen.jsx'
 import PortfolioFlipbook from './components/PortfolioFlipbook.jsx'
 import '../styles/ramen.css'
 
-const HEAD_YAW_MAX = THREE.MathUtils.degToRad(85)
-const HEAD_PITCH_MIN = THREE.MathUtils.degToRad(-18)
-const HEAD_PITCH_MAX = THREE.MathUtils.degToRad(22)
 const LOADER_SAFETY_TIMEOUT_MS = 18000
 const PERF_BOUNDS = (refreshrate) => (refreshrate > 100 ? [48, 95] : [36, 56])
 
@@ -48,6 +51,10 @@ export default function RamenExperience() {
   const managerBusyRef = useRef(false)
   const suspenseMountedRef = useRef(false)
   const sceneReadyRef = useRef(false)
+  const eyelidsTopRef = useRef(null)
+  const eyelidsBottomRef = useRef(null)
+  const menuPromptRef = useRef(null)
+  const introPhaseRef = useRef('loading')
 
   const [size, setSize] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -69,6 +76,8 @@ export default function RamenExperience() {
   const [loadProgress, setLoadProgress] = useState(0)
   const [loadStageLabel, setLoadStageLabel] = useState('Warming textures & lighting...')
   const [sceneReady, setSceneReady] = useState(false)
+  const [introPhase, setIntroPhase] = useState('loading')
+  const [introResetNonce, setIntroResetNonce] = useState(0)
   const [perfDegraded, setPerfDegraded] = useState(false)
   const [webglLost, setWebglLost] = useState(false)
   const [reducedMotion, setReducedMotion] = useState(() =>
@@ -204,9 +213,53 @@ export default function RamenExperience() {
     return () => query.removeEventListener('change', onChange)
   }, [])
 
-  // Complete any in-flight lift/return immediately if reducedMotion turns on
+  useEffect(() => {
+    introPhaseRef.current = introPhase
+    if (introPhase !== 'shelf_ready') {
+      clearHeadLookKeys()
+      dragStateRef.current = {
+        activeId: null,
+        startX: 0,
+        startY: 0,
+        lastX: 0,
+        lastY: 0,
+        captured: false,
+      }
+    }
+  }, [introPhase, clearHeadLookKeys])
+
+  // Start intro (or jump straight to shelf if reducedMotion) once sceneReady flips true
+  useEffect(() => {
+    if (!sceneReady) return
+    setIntroPhase((prev) => {
+      if (prev !== 'loading') return prev
+      return reducedMotion ? 'shelf_ready' : 'intro_blink'
+    })
+  }, [sceneReady, reducedMotion])
+
+  const handleEyelidClosure = useCallback((closure01) => {
+    const clamped = Math.max(0, Math.min(1, Number(closure01) || 0))
+    const scale = `scaleY(${clamped.toFixed(4)})`
+    if (eyelidsTopRef.current) {
+      eyelidsTopRef.current.style.transform = scale
+    }
+    if (eyelidsBottomRef.current) {
+      eyelidsBottomRef.current.style.transform = scale
+    }
+  }, [])
+
+  // Complete any in-flight lift/return or intro immediately if reducedMotion turns on
   useEffect(() => {
     if (!reducedMotion) return
+    setIntroPhase((prev) => {
+      if (prev === 'loading' || prev === 'shelf_ready') return prev
+      handleEyelidClosure(0)
+      targetProgressRef.current = 0
+      currentProgressRef.current = 0
+      headLookTargetRef.current.yaw = 0
+      headLookTargetRef.current.pitch = 0
+      return 'shelf_ready'
+    })
     setMenuPhase((prev) => {
       if (prev === 'lifting') {
         menuPhaseRef.current = 'open'
@@ -218,7 +271,7 @@ export default function RamenExperience() {
       }
       return prev
     })
-  }, [reducedMotion])
+  }, [reducedMotion, handleEyelidClosure])
 
   // Audio lifecycle + radio subscription
   useEffect(() => {
@@ -371,6 +424,7 @@ export default function RamenExperience() {
   }, [reducedMotion, menuPhase, handleFlipbookProgress])
 
   const openMenu = useCallback(() => {
+    if (introPhaseRef.current !== 'shelf_ready') return
     headLookTargetRef.current.yaw = 0
     headLookTargetRef.current.pitch = 0
     if (targetProgressRef.current < 1) {
@@ -398,6 +452,7 @@ export default function RamenExperience() {
   }, [reducedMotion, commitMenuPhase, handleFlipbookProgress])
 
   const toggleMenu = useCallback(() => {
+    if (introPhaseRef.current !== 'shelf_ready') return
     const phase = menuPhaseRef.current
     if (phase === 'closed' || phase === 'returning') {
       openMenu()
@@ -424,6 +479,7 @@ export default function RamenExperience() {
 
   const jumpToProgress = useCallback(
     (nextValue) => {
+      if (introPhaseRef.current !== 'shelf_ready') return
       const clamped = THREE.MathUtils.clamp(nextValue, 0, 1)
       headLookTargetRef.current.yaw = 0
       headLookTargetRef.current.pitch = 0
@@ -475,6 +531,10 @@ export default function RamenExperience() {
     audioRef.current?.playNorenRustle()
   }, [])
 
+  const handleIntroFootstep = useCallback(() => {
+    audioRef.current?.playIntroFootstep?.()
+  }, [])
+
   const handleProgressSnapshot = useCallback(
     (val) => {
       const clamped = Math.max(0, Math.min(1, Number(val) || 0))
@@ -511,16 +571,51 @@ export default function RamenExperience() {
     [closeMenu, clearHeadLookKeys]
   )
 
+  const handleSkipIntro = useCallback(() => {
+    introPhaseRef.current = 'shelf_ready'
+    setIntroPhase('shelf_ready')
+    targetProgressRef.current = 0
+    currentProgressRef.current = 0
+    headLookTargetRef.current = { yaw: 0, pitch: 0 }
+    clearHeadLookKeys()
+    handleProgressSnapshot(0)
+    handleEyelidClosure(0)
+    setIntroResetNonce((n) => n + 1)
+  }, [clearHeadLookKeys, handleProgressSnapshot, handleEyelidClosure])
+
+  const handleReplayIntro = useCallback(() => {
+    commitMenuPhase('closed')
+    handleFlipbookProgress(null)
+    targetProgressRef.current = 0
+    currentProgressRef.current = 0
+    headLookTargetRef.current = { yaw: 0, pitch: 0 }
+    clearHeadLookKeys()
+    handleProgressSnapshot(0)
+    const nextPhase = reducedMotion ? 'shelf_ready' : 'intro_blink'
+    handleEyelidClosure(nextPhase === 'shelf_ready' ? 0 : 1)
+    introPhaseRef.current = nextPhase
+    setIntroResetNonce((n) => n + 1)
+    setIntroPhase(nextPhase)
+  }, [
+    commitMenuPhase,
+    handleFlipbookProgress,
+    clearHeadLookKeys,
+    handleProgressSnapshot,
+    handleEyelidClosure,
+    reducedMotion,
+  ])
+
   const handleEnterShop = useCallback(() => jumpToProgress(1), [jumpToProgress])
   const handleBackToShelf = useCallback(() => jumpToProgress(0), [jumpToProgress])
 
-  // Wheel input (non-passive so body never scrolls; explicitly ignored while menu active)
+  // Wheel input (non-passive so body never scrolls; ignored during intro or menu)
   useEffect(() => {
     const wrap = canvasWrapRef.current
     if (!wrap) return
 
     const onWheel = (e) => {
       e.preventDefault()
+      if (introPhaseRef.current !== 'shelf_ready') return
       if (menuPhaseRef.current !== 'closed') return
 
       const unitScale =
@@ -539,17 +634,32 @@ export default function RamenExperience() {
     return () => wrap.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Keyboard navigation
+  // Keyboard navigation + [E] menu inspect toggle
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = e.target?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+
+      if (introPhaseRef.current !== 'shelf_ready') return
 
       if (e.key === 'Escape') {
         if (menuPhaseRef.current === 'open' || menuPhaseRef.current === 'lifting') {
           e.preventDefault()
           closeMenu()
         }
+        return
+      }
+
+      if (
+        (e.key === 'e' || e.key === 'E') &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        currentProgressRef.current >= 0.80
+      ) {
+        e.preventDefault()
+        toggleMenu()
         return
       }
 
@@ -639,11 +749,12 @@ export default function RamenExperience() {
       window.removeEventListener('blur', clearHeadLookKeys)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [closeMenu, clearHeadLookKeys])
+  }, [closeMenu, toggleMenu, clearHeadLookKeys])
 
   // Pointer drag + parallax handlers on canvasWrap
   const handlePointerDown = (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
+    if (introPhaseRef.current !== 'shelf_ready') return
     if (menuPhaseRef.current !== 'closed') return
     dragStateRef.current = {
       activeId: e.pointerId,
@@ -656,6 +767,7 @@ export default function RamenExperience() {
   }
 
   const handlePointerMove = (e) => {
+    if (introPhaseRef.current !== 'shelf_ready') return
     let rect = canvasRectRef.current
     if (!rect || rect.width <= 0 || rect.height <= 0) {
       rect = canvasWrapRef.current?.getBoundingClientRect() ?? null
@@ -775,7 +887,7 @@ export default function RamenExperience() {
   const radioLit = Boolean(radioState.soundEnabled && radioState.radioPlaying)
 
   return (
-    <main className="ramen" ref={rootRef}>
+    <main className="ramen" ref={rootRef} data-intro-phase={introPhase}>
       <div
         className="ramen__canvasWrap"
         ref={canvasWrapRef}
@@ -828,6 +940,13 @@ export default function RamenExperience() {
             headLookKeysRef={headLookKeysRef}
             radioPlaying={radioLit}
             trackIndex={radioState.trackIndex}
+            introPhase={introPhase}
+            introResetNonce={introResetNonce}
+            sceneReady={sceneReady}
+            menuPromptRef={menuPromptRef}
+            onEyelidClosure={handleEyelidClosure}
+            onIntroPhaseChange={setIntroPhase}
+            onIntroFootstep={handleIntroFootstep}
             onOpenMenu={openMenu}
             onToggleMenu={toggleMenu}
             onCloseMenu={closeMenu}
@@ -852,12 +971,22 @@ export default function RamenExperience() {
         </Canvas>
       </div>
 
+      {introPhase !== 'shelf_ready' && (
+        <div className="ramenIntro__eyelids" aria-hidden="true">
+          <div ref={eyelidsTopRef} className="ramenIntro__eyelid ramenIntro__eyelid--top" />
+          <div ref={eyelidsBottomRef} className="ramenIntro__eyelid ramenIntro__eyelid--bottom" />
+        </div>
+      )}
+
       <RamenHUD
+        introPhase={introPhase}
         isSeated={isSeated}
         canHeadTurn={canHeadTurn}
+        canInspectMenu={canInspectMenu}
         currentProgressRef={currentProgressRef}
         progressRef={hudProgressRef}
         progressFillRef={hudProgressFillRef}
+        menuPromptRef={menuPromptRef}
         menuOpen={menuActive}
         soundEnabled={radioState.soundEnabled}
         radioState={radioState}
@@ -875,6 +1004,8 @@ export default function RamenExperience() {
         onNextTrack={handleNextTrack}
         onPrevTrack={handlePrevTrack}
         onJumpProgress={jumpToProgress}
+        onSkipIntro={handleSkipIntro}
+        onReplayIntro={handleReplayIntro}
       />
 
       <PortfolioFlipbook

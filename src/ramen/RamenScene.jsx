@@ -1,8 +1,10 @@
-import { Suspense, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { MENU_REST_POS } from './constants.js'
 import { createRamenTexturesAsync } from './textures.js'
+import ViewConeCuller from './viewConeCuller.js'
 import CameraRig from './components/CameraRig.jsx'
 import BookNookExterior from './components/BookNookExterior.jsx'
 import ToriiGate from './components/ToriiGate.jsx'
@@ -16,7 +18,75 @@ import VolumetricShafts from './components/VolumetricShafts.jsx'
 import AnimeAtmosphere from './components/AnimeAtmosphere.jsx'
 import CounterMenu from './components/CounterMenu.jsx'
 import CounterRadio from './components/CounterRadio.jsx'
+import DarkRainyBedroom from './components/DarkRainyBedroom.jsx'
 import RamenEffects from './components/RamenEffects.jsx'
+
+const MENU_PROMPT_WORLD = new THREE.Vector3(
+  MENU_REST_POS[0],
+  MENU_REST_POS[1] + 0.16,
+  MENU_REST_POS[2]
+)
+const SCRATCH_CAM_FWD = new THREE.Vector3()
+const SCRATCH_TO_MENU = new THREE.Vector3()
+const SCRATCH_MENU_NDC = new THREE.Vector3()
+
+function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, introPhase }) {
+  const { camera, size } = useThree()
+
+  useFrame(() => {
+    const el = menuPromptRef?.current
+    if (!el) return
+
+    if (!canInspectMenu || menuOpen || introPhase !== 'shelf_ready') {
+      if (el.style.opacity !== '0') {
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+        el.style.visibility = 'hidden'
+      }
+      return
+    }
+
+    camera.updateMatrixWorld()
+    camera.getWorldDirection(SCRATCH_CAM_FWD)
+    SCRATCH_TO_MENU.subVectors(MENU_PROMPT_WORLD, camera.position)
+
+    // Dot-product check BEFORE .project(camera) so behind-camera never wraps
+    const dot = SCRATCH_TO_MENU.dot(SCRATCH_CAM_FWD)
+    if (dot <= 0.05) {
+      if (el.style.opacity !== '0') {
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+        el.style.visibility = 'hidden'
+      }
+      return
+    }
+
+    SCRATCH_MENU_NDC.copy(MENU_PROMPT_WORLD).project(camera)
+    const inView =
+      Math.abs(SCRATCH_MENU_NDC.x) <= 0.85 &&
+      Math.abs(SCRATCH_MENU_NDC.y) <= 0.85 &&
+      SCRATCH_MENU_NDC.z < 1
+
+    if (!inView) {
+      if (el.style.opacity !== '0') {
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+        el.style.visibility = 'hidden'
+      }
+      return
+    }
+
+    const px = (SCRATCH_MENU_NDC.x * 0.5 + 0.5) * size.width
+    const py = (-SCRATCH_MENU_NDC.y * 0.5 + 0.5) * size.height
+
+    el.style.visibility = 'visible'
+    el.style.opacity = '1'
+    el.style.pointerEvents = 'auto'
+    el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(12px, -50%)`
+  }, 0)
+
+  return null
+}
 
 function SceneReadyProbe({
   onSuspenseMounted,
@@ -93,6 +163,10 @@ export default memo(function RamenScene({
   pointerParallaxRef,
   radioPlaying = false,
   trackIndex = 0,
+  introPhase = 'shelf_ready',
+  introResetNonce = 0,
+  sceneReady = false,
+  menuPromptRef,
   onOpenMenu,
   onToggleMenu,
   onCloseMenu,
@@ -108,6 +182,9 @@ export default memo(function RamenScene({
   onChefEvent,
   onChefStirringChange,
   onCompanionSfx,
+  onEyelidClosure,
+  onIntroPhaseChange,
+  onIntroFootstep,
   onTextureProgress,
   onBaseReady,
   onSuspenseMounted,
@@ -116,8 +193,17 @@ export default memo(function RamenScene({
 }) {
   const { gl, scene } = useThree()
   const [textures, setTextures] = useState(null)
+  const [shrinkPastHalf, setShrinkPastHalf] = useState(false)
+  const [pastBedroomThreshold, setPastBedroomThreshold] = useState(false)
+
   const chefStirringRef = useRef(true)
   const lastReportedStirringRef = useRef(null)
+  const bedroomLightScaleRef = useRef(1)
+  const bedroomWrapperRef = useRef(null)
+  const hemiLightRef = useRef(null)
+  const dirLightRef = useRef(null)
+  const overheadLightRef = useRef(null)
+
   const onTextureProgressRef = useRef(onTextureProgress)
   const onBaseReadyRef = useRef(onBaseReady)
   const onChefStirringRef = useRef(onChefStirringChange)
@@ -127,6 +213,26 @@ export default memo(function RamenScene({
     onBaseReadyRef.current = onBaseReady
     onChefStirringRef.current = onChefStirringChange
   }, [onTextureProgress, onBaseReady, onChefStirringChange])
+
+  useEffect(() => {
+    if (introPhase !== 'intro_shrink') {
+      setShrinkPastHalf(false)
+    }
+  }, [introPhase, introResetNonce])
+
+  const handleShrinkHalfway = useCallback(() => {
+    setShrinkPastHalf(true)
+  }, [])
+
+  const isIntroBedroomActive =
+    introPhase === 'loading' ||
+    introPhase === 'intro_blink' ||
+    introPhase === 'intro_seated' ||
+    introPhase === 'intro_walk' ||
+    (introPhase === 'intro_shrink' && !shrinkPastHalf)
+
+  const bedroomVisible =
+    isIntroBedroomActive || pastBedroomThreshold || scrollProgress >= 0.42
 
   const maxAnisotropy = useMemo(
     () => Math.min(16, gl.capabilities.getMaxAnisotropy()),
@@ -217,21 +323,61 @@ export default memo(function RamenScene({
     }
   }, [gl, scene, maxAnisotropy])
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
+
     const currentStir = Boolean(chefStirringRef.current)
     if (lastReportedStirringRef.current !== currentStir) {
       lastReportedStirringRef.current = currentStir
       onChefStirringRef.current?.(currentStir)
     }
+
+    const t = currentProgressRef?.current ?? 0
+    const nextPast = t >= 0.42
+    if (nextPast !== pastBedroomThreshold) {
+      setPastBedroomThreshold(nextPast)
+    }
+
+    const introBedroomNow =
+      introPhase === 'loading' ||
+      introPhase === 'intro_blink' ||
+      introPhase === 'intro_seated' ||
+      introPhase === 'intro_walk' ||
+      (introPhase === 'intro_shrink' && !shrinkPastHalf)
+
+    const bedroomActiveNow = introBedroomNow || nextPast || scrollProgress >= 0.42
+    if (bedroomWrapperRef.current) {
+      bedroomWrapperRef.current.visible = bedroomActiveNow
+    }
+
+    // Attenuate ambient & overhead shelf spill during bedroom intro so laptop & desk lamp dominate
+    const isIntroMode = introPhase !== 'shelf_ready' && !shrinkPastHalf
+    const targetHemi = isIntroMode ? 0.14 : 0.72
+    const targetDir = isIntroMode ? 0.16 : 0.95
+    const targetEnv = isIntroMode ? 0.10 : 0.38
+    const targetOverhead = isIntroMode ? 1.2 : nextPast ? 1.8 : 9.0
+    const lightBlend = 1 - Math.exp(-10 * dt)
+
+    if (hemiLightRef.current) {
+      hemiLightRef.current.intensity += (targetHemi - hemiLightRef.current.intensity) * lightBlend
+    }
+    if (dirLightRef.current) {
+      dirLightRef.current.intensity += (targetDir - dirLightRef.current.intensity) * lightBlend
+    }
+    if (overheadLightRef.current) {
+      overheadLightRef.current.intensity +=
+        (targetOverhead - overheadLightRef.current.intensity) * lightBlend
+    }
+    scene.environmentIntensity += (targetEnv - scene.environmentIntensity) * lightBlend
   })
 
   return (
     <>
       <color attach="background" args={['#090B16']} />
-      <fogExp2 attach="fog" args={['#0B0D18', 0.015]} />
+      <fogExp2 attach="fog" args={['#0B0D18', 0.011]} />
 
       {/* Midnight-indigo sky / warm cedar floor bounce */}
-      <hemisphereLight args={['#7890BA', '#382218', 0.72]} />
+      <hemisphereLight ref={hemiLightRef} args={['#7890BA', '#382218', 0.72]} />
 
       {/* Single shadow-casting SpotLight illuminating entrance nook & counter */}
       <primitive object={spotTarget} position={[0.14, 0.88, -2.32]} />
@@ -255,10 +401,11 @@ export default memo(function RamenScene({
 
       {/* Overhead bookshelf lamp point light paired with BookNookExterior's OverheadBookshelfLamp */}
       <pointLight
+        ref={overheadLightRef}
         position={[-0.38, 3.24, 0.92]}
         color="#FFD79E"
         intensity={9.0}
-        distance={9}
+        distance={5.2}
         decay={2}
         castShadow={false}
       />
@@ -285,6 +432,7 @@ export default memo(function RamenScene({
 
       {/* Cool moonlit rim light for anime three-point depth (total lights = 6, 1 shadow caster) */}
       <directionalLight
+        ref={dirLightRef}
         position={[-2.2, 3.8, 3.4]}
         color="#8CB8FF"
         intensity={0.95}
@@ -300,8 +448,23 @@ export default memo(function RamenScene({
         menuOpen={menuOpen}
         reducedMotion={reducedMotion}
         pointerParallaxRef={pointerParallaxRef}
+        introPhase={introPhase}
+        introResetNonce={introResetNonce}
+        bedroomLightScaleRef={bedroomLightScaleRef}
+        bedroomWrapperRef={bedroomWrapperRef}
         onProgressSnapshot={onProgressSnapshot}
         onPassNoren={onPassNoren}
+        onEyelidClosure={onEyelidClosure}
+        onIntroPhaseChange={onIntroPhaseChange}
+        onIntroFootstep={onIntroFootstep}
+        onShrinkHalfway={handleShrinkHalfway}
+      />
+
+      <MenuPromptProjector
+        menuPromptRef={menuPromptRef}
+        canInspectMenu={canInspectMenu}
+        menuOpen={menuOpen}
+        introPhase={introPhase}
       />
 
       {textures !== null && (
@@ -312,6 +475,15 @@ export default memo(function RamenScene({
           <AnimeAtmosphere reducedMotion={reducedMotion} quality={quality} />
 
           <Suspense fallback={null}>
+            <group ref={bedroomWrapperRef} name="DarkRainyBedroomWrapper">
+              <DarkRainyBedroom
+                textures={textures}
+                visible={bedroomVisible}
+                reducedMotion={reducedMotion}
+                quality={quality}
+                lightScaleRef={bedroomLightScaleRef}
+              />
+            </group>
             <KomainuStatues textures={textures} />
             <RamenInterior textures={textures} reducedMotion={reducedMotion} quality={quality} />
             <Companions
@@ -367,6 +539,8 @@ export default memo(function RamenScene({
           />
         </>
       )}
+
+      <ViewConeCuller sceneReady={sceneReady} bedroomVisible={bedroomVisible} />
       <RamenEffects quality={quality} />
     </>
   )

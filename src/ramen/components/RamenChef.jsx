@@ -348,6 +348,7 @@ function RamenChefRig({
   const stage4StepIdxRef = useRef(0)
   const stage5ChopIdxRef = useRef(0)
   const stage6StepIdxRef = useRef(0)
+  const wasCulledRef = useRef(false)
 
   useEffect(() => {
     if (!reducedMotion) return
@@ -749,14 +750,35 @@ function RamenChefRig({
       chefStirringRef.current = isStirring
     }
 
-    if (chefRootRef.current) {
-      const targetY = NOOK_BOUNDS.floorY + torsoOffsetY
-      chefRootRef.current.position.y += (targetY - chefRootRef.current.position.y) * blend
-      chefRootRef.current.position.z += (chefZ - chefRootRef.current.position.z) * blend
+    const holdingAnyKnife = holdingBackKnife || holdingFrontKnife
+    if (handLadleRef.current) handLadleRef.current.visible = holdingLadle
+    if (restLadleRef.current) restLadleRef.current.visible = !holdingLadle
+    if (handKnifeRef.current) handKnifeRef.current.visible = holdingAnyKnife
+    if (backRestKnifeRef.current) backRestKnifeRef.current.visible = !holdingBackKnife
+    if (frontRestKnifeRef.current) frontRestKnifeRef.current.visible = !holdingFrontKnife
+
+    if (chefRootRef.current && !chefRootRef.current.visible) {
+      wasCulledRef.current = true
+      return
     }
 
-    applyBoneDelta(torso, torsoX, torsoY, torsoZ, blend)
-    applyBoneDelta(head, 0, headY, headZ, blend)
+    const snapFromCull = wasCulledRef.current
+    wasCulledRef.current = false
+    const effectiveBlend = snapFromCull ? 1 : blend
+
+    if (chefRootRef.current) {
+      const targetY = NOOK_BOUNDS.floorY + torsoOffsetY
+      if (snapFromCull) {
+        chefRootRef.current.position.y = targetY
+        chefRootRef.current.position.z = chefZ
+      } else {
+        chefRootRef.current.position.y += (targetY - chefRootRef.current.position.y) * blend
+        chefRootRef.current.position.z += (chefZ - chefRootRef.current.position.z) * blend
+      }
+    }
+
+    applyBoneDelta(torso, torsoX, torsoY, torsoZ, effectiveBlend)
+    applyBoneDelta(head, 0, headY, headZ, effectiveBlend)
 
     const swayBoost = Math.abs(torsoX) * 1.6
     applyBoneDelta(
@@ -764,28 +786,21 @@ function RamenChefRig({
       Math.cos(t * 1.9) * (0.03 + swayBoost * 0.4),
       0,
       Math.sin(t * 2.5) * (0.08 + swayBoost),
-      blend
+      effectiveBlend
     )
     applyBoneDelta(
       tieRight,
       Math.sin(t * 2.1) * (0.03 + swayBoost * 0.4),
       0,
       Math.cos(t * 2.3) * (0.08 + swayBoost),
-      blend
+      effectiveBlend
     )
 
-    applyBoneDelta(leftShoulder, 0, lShoulderY, lShoulderZ, blend)
-    applyBoneDelta(leftElbow, 0, lElbowY, lElbowZ, blend)
-    applyBoneDelta(rightShoulder, 0, rShoulderY, rShoulderZ, blend)
-    applyBoneDelta(rightElbow, 0, rElbowY, rElbowZ, blend)
-    applyBoneDelta(rightHand, 0, rHandY, rHandZ, blend)
-
-    const holdingAnyKnife = holdingBackKnife || holdingFrontKnife
-    if (handLadleRef.current) handLadleRef.current.visible = holdingLadle
-    if (restLadleRef.current) restLadleRef.current.visible = !holdingLadle
-    if (handKnifeRef.current) handKnifeRef.current.visible = holdingAnyKnife
-    if (backRestKnifeRef.current) backRestKnifeRef.current.visible = !holdingBackKnife
-    if (frontRestKnifeRef.current) frontRestKnifeRef.current.visible = !holdingFrontKnife
+    applyBoneDelta(leftShoulder, 0, lShoulderY, lShoulderZ, effectiveBlend)
+    applyBoneDelta(leftElbow, 0, lElbowY, lElbowZ, effectiveBlend)
+    applyBoneDelta(rightShoulder, 0, rShoulderY, rShoulderZ, effectiveBlend)
+    applyBoneDelta(rightElbow, 0, rElbowY, rElbowZ, effectiveBlend)
+    applyBoneDelta(rightHand, 0, rHandY, rHandZ, effectiveBlend)
   })
 
   const rightHandNode = chefRig.animNodes.Anim_Chef_RightHand

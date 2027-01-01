@@ -1,5 +1,6 @@
 /* ============================================================
    Shirogane Ramen Book Nook — Edge-Only Late-Night HUD & Canvas
+   (Opaque lacquer surfaces — no canvas blur filters)
    ============================================================ */
 
 .ramen {
@@ -28,20 +29,54 @@
   outline: none;
 }
 
+/* ---------- POV Intro Eyelid Shutters (z-index: 30) ---------- */
+
+.ramenIntro__eyelids {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ramenIntro__eyelid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 52vh;
+  background: #070607;
+  transform: scaleY(1);
+  will-change: transform;
+}
+
+.ramenIntro__eyelid--top {
+  top: 0;
+  transform-origin: top center;
+}
+
+.ramenIntro__eyelid--bottom {
+  bottom: 0;
+  transform-origin: bottom center;
+}
+
 /* ---------- Edge-Only HUD Layer (Japanese Ramen-Craft Lacquer) ---------- */
 
 .ramenHUD {
   --lacquer-bg: rgba(19, 13, 10, 0.94);
-  --lacquer-bg-hover: rgba(31, 21, 16, 0.96);
+  --lacquer-bg-hover: rgba(31, 21, 16, 0.97);
   --lacquer-panel: #130d0a;
-  --hinoki-line: rgba(216, 170, 98, 0.34);
-  --hinoki-line-strong: rgba(216, 170, 98, 0.68);
+  --hinoki-line: rgba(216, 170, 98, 0.46);
+  --hinoki-line-strong: rgba(216, 170, 98, 0.76);
   --hinoki-gold: #d8aa62;
-  --vermilion: #c93a23;
-  --vermilion-bright: #e84b26;
+  --hinoki-gold-light: #e5c384;
+  --vermilion: #9e2918;
+  --vermilion-deep: #69180d;
+  --vermilion-bright: #c93a23;
+  --emerald-dot: #5ee08a;
+  --emerald-text: #9ef0b8;
   --washi-ink: #f5efe4;
-  --washi-ash: rgba(245, 239, 228, 0.68);
-  --lacquer-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 240, 214, 0.06);
+  --washi-ash: rgba(245, 239, 228, 0.72);
+  --lacquer-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 240, 214, 0.08);
 
   position: fixed;
   inset: 0;
@@ -51,66 +86,313 @@
   grid-template-rows: auto 1fr auto;
   padding:
     calc(env(safe-area-inset-top, 0px) + 0.9rem)
-    clamp(0.85rem, 2.4vw, 1.65rem)
-    calc(env(safe-area-inset-bottom, 0px) + 1rem);
+    clamp(0.85rem, 2.2vw, 1.55rem)
+    calc(env(safe-area-inset-bottom, 0px) + 0.95rem);
   gap: 0.75rem;
+}
+
+.ramenHUD.is-intro {
+  z-index: 32;
 }
 
 .ramenHUD__top {
   grid-row: 1;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.65rem;
   min-width: 0;
 }
 
-.ramenHUD__brand {
+/* ---------- Top-Left Ornate Japanese Plaque ---------- */
+
+.ramenHUD__plaque {
   pointer-events: auto;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  height: var(--nav-ctrl-h, 2.25rem);
-  padding: 0 0.9rem;
-  border: 1px solid var(--hinoki-line);
-  border-radius: 9999px;
-  background: var(--lacquer-bg);
-  box-shadow: var(--lacquer-shadow);
-  white-space: nowrap;
+  gap: 0.65rem;
+  padding: 0.48rem 0.9rem 0.48rem 0.62rem;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 170, 98, 0.56);
+  background: linear-gradient(165deg, rgba(26, 17, 13, 0.95) 0%, rgba(15, 10, 8, 0.96) 100%);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.58),
+    inset 0 0 0 1px rgba(216, 170, 98, 0.18);
   min-width: 0;
 }
 
-.ramenHUD__brandDot {
-  width: 8px;
-  height: 8px;
+.ramenHUD__plaque::before,
+.ramenHUD__plaque::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  border-color: rgba(229, 195, 132, 0.58);
+  border-style: solid;
+  border-width: 0;
+}
+
+.ramenHUD__plaque::before {
+  top: 3px;
+  left: 3px;
+  border-top-width: 1.5px;
+  border-left-width: 1.5px;
+  border-top-left-radius: 3px;
+}
+
+.ramenHUD__plaque::after {
+  bottom: 3px;
+  right: 3px;
+  border-bottom-width: 1.5px;
+  border-right-width: 1.5px;
+  border-bottom-right-radius: 3px;
+}
+
+.ramenHUD__plaqueCrest {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ramenHUD__crestSvg {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+.ramenHUD__plaqueText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.ramenHUD__plaqueTitle {
+  font-family: var(--font-display, 'Space Grotesk', system-ui, sans-serif);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.12;
+  color: var(--washi-ink);
+  white-space: nowrap;
+}
+
+.ramenHUD__plaqueJp {
+  font-family: 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', Georgia, serif;
+  font-size: 0.72rem;
+  line-height: 1.18;
+  letter-spacing: 0.08em;
+  color: var(--hinoki-gold-light);
+  white-space: nowrap;
+}
+
+.ramenHUD__plaqueStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  width: fit-content;
+  margin-top: 0.14rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 9999px;
+  background: rgba(17, 41, 25, 0.92);
+  border: 1px solid rgba(94, 224, 138, 0.36);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 1.1;
+  color: var(--emerald-text);
+  white-space: nowrap;
+}
+
+.ramenHUD__statusDot {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: none;
-  background: var(--vermilion-bright);
-  box-shadow: 0 0 8px rgba(232, 75, 38, 0.72);
+  background: var(--emerald-dot);
+  box-shadow: 0 0 6px rgba(94, 224, 138, 0.75);
 }
 
-.ramenHUD__brandName {
-  font-family: var(--font-display, 'Space Grotesk', system-ui, sans-serif);
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--washi-ink);
-}
+/* ---------- Top-Right Unified Audio / EQ / Settings Cluster ---------- */
 
-.ramenHUD__brandJp {
-  font-size: 0.72rem;
-  color: var(--washi-ash);
-  padding-left: 0.5rem;
-  border-left: 1px solid rgba(216, 170, 98, 0.24);
-}
-
-.ramenHUD__controls {
+.ramenHUD__topRight {
   position: relative;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   flex-shrink: 0;
+  min-width: 0;
+}
+
+.ramenHUD__audioBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  height: 2.35rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--hinoki-line);
+  border-radius: 9999px;
+  background: var(--lacquer-bg);
+  box-shadow: var(--lacquer-shadow);
+  min-width: 0;
+}
+
+.ramenHUD__soundBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.2rem 0.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease, opacity 160ms ease;
+}
+
+.ramenHUD__soundBtn:hover {
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__soundBtn.is-muted {
+  color: var(--washi-ash);
+}
+
+.ramenHUD__soundBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
+.ramenHUD__iconSvg {
+  display: block;
+  flex: none;
+}
+
+.ramenHUD__audioSep {
+  width: 1px;
+  height: 0.95rem;
+  background: rgba(216, 170, 98, 0.28);
+  flex: none;
+}
+
+.ramenHUD__nowPlaying {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  min-width: 0;
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.65rem;
+  color: var(--washi-ink);
+}
+
+.ramenHUD__musicNote {
+  color: var(--hinoki-gold);
+  font-size: 0.74rem;
+  line-height: 1;
+}
+
+.ramenHUD__nowLabel {
+  color: var(--washi-ash);
+  font-size: 0.6rem;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.ramenHUD__trackName {
+  color: var(--washi-ink);
+  font-weight: 600;
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ramenHUD__eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+  margin-left: 0.2rem;
+  flex: none;
+}
+
+.ramenHUD__eqBar {
+  width: 2px;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--hinoki-gold-light);
+  transform-origin: center bottom;
+  transform: scaleY(0.28);
+  opacity: 0.48;
+}
+
+.ramenHUD__eq.is-playing .ramenHUD__eqBar {
+  opacity: 0.95;
+  animation: ramenEqBounce 0.85s ease-in-out var(--eq-delay, 0ms) infinite alternate;
+}
+
+@keyframes ramenEqBounce {
+  0% {
+    transform: scaleY(0.24);
+  }
+  50% {
+    transform: scaleY(0.95);
+  }
+  100% {
+    transform: scaleY(0.42);
+  }
+}
+
+.ramenHUD__gearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--hinoki-line);
+  border-radius: 50%;
+  background: var(--lacquer-bg);
+  color: var(--washi-ink);
+  cursor: pointer;
+  flex: none;
+  box-shadow: var(--lacquer-shadow);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.ramenHUD__gearBtn:hover {
+  border-color: var(--hinoki-line-strong);
+  background: var(--lacquer-bg-hover);
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__gearBtn.is-open {
+  border-color: var(--hinoki-gold);
+  background: rgba(36, 24, 18, 0.96);
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__gearBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__gearBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
 }
 
 .ramenHUD__ctrl {
@@ -118,17 +400,16 @@
   align-items: center;
   justify-content: center;
   gap: 0.42rem;
-  height: var(--nav-ctrl-h, 2.25rem);
+  height: 2.25rem;
   padding: 0 0.88rem;
   border: 1px solid var(--hinoki-line);
   border-radius: 9999px;
   background: var(--lacquer-bg);
   color: var(--washi-ink);
   font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.68rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--lacquer-shadow);
@@ -153,37 +434,9 @@
   outline-offset: 2px;
 }
 
-.ramenHUD__ctrl--sound.is-open {
-  border-color: var(--hinoki-gold);
-  background: rgba(36, 24, 18, 0.96);
-}
-
 .ramenHUD__ctrl--sound.is-muted {
   border-color: rgba(201, 58, 35, 0.68);
   color: var(--washi-ash);
-}
-
-.ramenHUD__soundDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--vermilion);
-  transition: background-color 160ms ease, box-shadow 160ms ease;
-}
-
-.ramenHUD__soundDot.is-active {
-  background: var(--hinoki-gold);
-  box-shadow: 0 0 7px rgba(216, 170, 98, 0.72);
-}
-
-.ramenHUD__ctrl--ide {
-  border-color: rgba(216, 170, 98, 0.44);
-}
-
-.ramenHUD__ctrl--ide:hover {
-  border-color: var(--hinoki-gold);
-  background: rgba(42, 29, 20, 0.96);
 }
 
 /* ---------- Volume Mixer Popover (#ramen-sound-mixer) ---------- */
@@ -193,14 +446,14 @@
   top: calc(100% + 0.5rem);
   right: 0;
   z-index: 35;
-  width: min(300px, calc(100vw - 1.3rem));
+  width: min(308px, calc(100vw - 1.3rem));
   padding: 0.85rem 0.95rem 0.9rem;
   border: 1px solid var(--hinoki-line-strong);
   border-radius: 12px;
   background: var(--lacquer-panel);
   color: var(--washi-ink);
   box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.68),
+    0 18px 42px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 240, 214, 0.08);
   display: grid;
   gap: 0.72rem;
@@ -280,7 +533,7 @@
 
 .ramenHUD__mixerMute.is-muted {
   border-color: rgba(232, 75, 38, 0.78);
-  background: var(--vermilion);
+  background: var(--vermilion-bright);
   color: #fff8f0;
 }
 
@@ -358,7 +611,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--washi-ink);
-  border: 2px solid var(--vermilion);
+  border: 2px solid var(--vermilion-bright);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   transition: transform 140ms ease, border-color 140ms ease;
@@ -374,7 +627,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--washi-ink);
-  border: 2px solid var(--vermilion);
+  border: 2px solid var(--vermilion-bright);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   transition: transform 140ms ease, border-color 140ms ease;
@@ -386,12 +639,140 @@
   background: transparent;
 }
 
+.ramenHUD__mixerRadio {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.42rem;
+  border: 1px solid rgba(216, 170, 98, 0.28);
+  border-radius: 9999px;
+  background: rgba(245, 239, 228, 0.04);
+  min-width: 0;
+}
+
+.ramenHUD__mixerFooter {
+  display: flex;
+  justify-content: stretch;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(216, 170, 98, 0.2);
+}
+
+.ramenHUD__replayBtn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  height: 2rem;
+  padding: 0 0.85rem;
+  border: 1px solid rgba(216, 170, 98, 0.44);
+  border-radius: 9999px;
+  background: rgba(216, 170, 98, 0.1);
+  color: var(--hinoki-gold-light);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 120ms ease;
+}
+
+.ramenHUD__replayBtn:hover {
+  border-color: var(--hinoki-gold);
+  background: rgba(216, 170, 98, 0.2);
+}
+
+.ramenHUD__replayBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__replayBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Floating Contextual Menu Prompt ([E]) ---------- */
+
+.ramenHUD__menuPrompt {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 22;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform, opacity;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.36rem 0.46rem 0.36rem 0.66rem;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 170, 98, 0.58);
+  background: var(--lacquer-bg);
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(216, 170, 98, 0.16);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.ramenHUD__menuPrompt:hover {
+  border-color: var(--hinoki-gold-light);
+  background: var(--lacquer-bg-hover);
+}
+
+.ramenHUD__menuPrompt:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
+.ramenHUD__menuPromptInner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--washi-ink);
+}
+
+.ramenHUD__menuPromptInner .ramenHUD__iconSvg {
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 0.35rem;
+  border-radius: 4px;
+  border: 1px solid rgba(216, 170, 98, 0.52);
+  background: rgba(34, 23, 18, 0.96);
+  color: var(--hinoki-gold-light);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ramenHUD__keycap--sm {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.28rem;
+  font-size: 0.58rem;
+}
+
 /* ---------- Keyboard / Screen-Reader Skip Nav ---------- */
 
 .ramenHUD__srNav {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 3.6rem);
-  left: clamp(0.85rem, 2.4vw, 1.65rem);
+  top: calc(env(safe-area-inset-top, 0px) + 5.2rem);
+  left: clamp(0.85rem, 2.2vw, 1.55rem);
   z-index: 30;
   display: flex;
   flex-wrap: wrap;
@@ -455,29 +836,55 @@
   color: var(--washi-ink);
 }
 
-/* ---------- Bottom Edge Cues ---------- */
+/* ---------- Intro Skip Footer ---------- */
 
-.ramenHUD__bottom {
+.ramenHUD__introFooter {
   grid-row: 3;
-  justify-self: center;
-  display: grid;
-  justify-items: center;
-  gap: 0.45rem;
-  max-width: 100%;
+  justify-self: end;
+  align-self: end;
+  pointer-events: auto;
 }
 
-.ramenHUD__radio {
-  pointer-events: auto;
+.ramenHUD__skipBtn {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  max-width: calc(100vw - 1.7rem);
-  padding: 0.24rem 0.42rem;
-  border: 1px solid var(--hinoki-line);
+  justify-content: center;
+  gap: 0.45rem;
+  height: 2.3rem;
+  padding: 0 1.05rem;
+  border: 1px solid var(--hinoki-line-strong);
   border-radius: 9999px;
   background: var(--lacquer-bg);
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  cursor: pointer;
   box-shadow: var(--lacquer-shadow);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
 }
+
+.ramenHUD__skipBtn:hover {
+  border-color: var(--hinoki-gold-light);
+  background: var(--lacquer-bg-hover);
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__skipBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__skipBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Radio Transport Buttons (Inside Settings Mixer) ---------- */
 
 .ramenHUD__radioBtn {
   display: inline-flex;
@@ -530,8 +937,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.38rem;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 0 0.35rem;
+  padding: 0 0.28rem;
 }
 
 .ramenHUD__radioDot {
@@ -550,13 +958,23 @@
 
 .ramenHUD__radioTitle {
   font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   letter-spacing: 0.02em;
   color: var(--washi-ink);
-  max-width: 190px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- Bottom Edge Cues (Shelf View & Seated Image-1 Bar) ---------- */
+
+.ramenHUD__bottom--shelf {
+  grid-row: 3;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
 }
 
 .ramenHUD__actions {
@@ -613,23 +1031,23 @@
 }
 
 .ramenHUD__pill--primary {
-  background: var(--vermilion);
-  border-color: rgba(255, 192, 152, 0.42);
+  background: linear-gradient(180deg, var(--vermilion) 0%, var(--vermilion-deep) 100%);
+  border-color: rgba(216, 170, 98, 0.62);
   color: #fff8f0;
   font-weight: 600;
 }
 
 .ramenHUD__pill--primary:hover {
-  background: var(--vermilion-bright);
-  border-color: rgba(255, 214, 180, 0.72);
+  background: linear-gradient(180deg, var(--vermilion-bright) 0%, var(--vermilion) 100%);
+  border-color: var(--hinoki-gold-light);
 }
 
 .ramenHUD__hint {
   max-width: calc(100vw - 1.7rem);
   padding: 0.22rem 0.74rem;
   border-radius: 9999px;
-  background: rgba(19, 13, 10, 0.88);
-  border: 1px solid rgba(216, 170, 98, 0.22);
+  background: rgba(19, 13, 10, 0.9);
+  border: 1px solid rgba(216, 170, 98, 0.28);
   font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 0.62rem;
   letter-spacing: 0.04em;
@@ -654,100 +1072,416 @@
   transition: transform 140ms linear;
 }
 
+/* ---------- Seated 3-Zone Bottom Bar (Exact Image-1 Layout) ---------- */
+
+.ramenHUD__bottom--seated {
+  grid-row: 3;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ramenHUD__seatedLeft {
+  justify-self: start;
+}
+
+.ramenHUD__seatedCenter {
+  justify-self: center;
+}
+
+.ramenHUD__seatedRight {
+  justify-self: end;
+}
+
+.ramenHUD__backBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  height: 2.3rem;
+  padding: 0 0.98rem;
+  border: 1px solid var(--hinoki-line);
+  border-radius: 9999px;
+  background: var(--lacquer-bg);
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--lacquer-shadow);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.ramenHUD__backBtn:hover {
+  border-color: var(--hinoki-line-strong);
+  background: var(--lacquer-bg-hover);
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__backBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__backBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
+.ramenHUD__readMenuBtn {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.08rem;
+  min-width: 176px;
+  padding: 0.44rem 1.38rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--hinoki-gold);
+  background: linear-gradient(180deg, #9e2918 0%, #69180d 100%);
+  color: #fff8f0;
+  cursor: pointer;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.64),
+    inset 0 0 0 2px rgba(216, 170, 98, 0.28);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    transform 120ms ease;
+}
+
+.ramenHUD__readMenuBtn::before,
+.ramenHUD__readMenuBtn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 12px;
+  transform: translateY(-50%);
+  border: 1px solid rgba(229, 195, 132, 0.72);
+  pointer-events: none;
+}
+
+.ramenHUD__readMenuBtn::before {
+  left: 4px;
+  border-right: 0;
+  border-radius: 2px 0 0 2px;
+}
+
+.ramenHUD__readMenuBtn::after {
+  right: 4px;
+  border-left: 0;
+  border-radius: 0 2px 2px 0;
+}
+
+.ramenHUD__readMenuBtn:hover {
+  background: linear-gradient(180deg, #b8331f 0%, #7d1d10 100%);
+  border-color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__readMenuBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__readMenuBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold-light);
+  outline-offset: 3px;
+}
+
+.ramenHUD__readMenuTop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-display, 'Space Grotesk', system-ui, sans-serif);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+}
+
+.ramenHUD__readMenuSub {
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  color: rgba(255, 244, 224, 0.84);
+}
+
+.ramenHUD__controlsPill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  height: 2.3rem;
+  padding: 0 0.9rem;
+  border-radius: 9999px;
+  border: 1px solid var(--hinoki-line);
+  background: var(--lacquer-bg);
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.61rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: var(--lacquer-shadow);
+}
+
+.ramenHUD__controlsDesktop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+}
+
+.ramenHUD__controlsMobile {
+  display: none;
+  align-items: center;
+  gap: 0.34rem;
+}
+
+/* ---------- Intermediate Tablet / Narrow Desktop Tuning ---------- */
+
+@media (max-width: 1020px) {
+  .ramenHUD__nowLabel {
+    display: none;
+  }
+
+  .ramenHUD__trackName {
+    max-width: 112px;
+  }
+
+  .ramenHUD__bottom--seated {
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      'left center'
+      'right right';
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .ramenHUD__seatedLeft {
+    grid-area: left;
+    justify-self: start;
+  }
+
+  .ramenHUD__seatedCenter {
+    grid-area: center;
+    justify-self: end;
+  }
+
+  .ramenHUD__seatedRight {
+    grid-area: right;
+    justify-self: center;
+  }
+}
+
 /* ---------- Mobile Safe-Area Tuning (verified 390x844) ---------- */
 
 @media (max-width: 520px) {
   .ramenHUD {
     padding:
-      calc(env(safe-area-inset-top, 0px) + 0.65rem)
-      0.65rem
-      calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
-    gap: 0.5rem;
+      calc(env(safe-area-inset-top, 0px) + 0.6rem)
+      0.55rem
+      calc(env(safe-area-inset-bottom, 0px) + 0.7rem);
+    gap: 0.45rem;
   }
 
-  .ramenHUD__brand {
+  .ramenHUD__top {
+    gap: 0.4rem;
+  }
+
+  .ramenHUD__plaque {
+    gap: 0.4rem;
+    padding: 0.32rem 0.55rem 0.32rem 0.42rem;
+    border-radius: 7px;
+  }
+
+  .ramenHUD__crestSvg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ramenHUD__plaqueTitle {
+    font-size: 0.64rem;
+    letter-spacing: 0.04em;
+  }
+
+  .ramenHUD__plaqueJp {
+    font-size: 0.56rem;
+  }
+
+  .ramenHUD__plaqueStatus {
+    margin-top: 0.08rem;
+    padding: 0.08rem 0.36rem;
+    font-size: 0.48rem;
+    letter-spacing: 0.05em;
+  }
+
+  .ramenHUD__statusDot {
+    width: 5px;
+    height: 5px;
+  }
+
+  .ramenHUD__topRight {
+    gap: 0.32rem;
+  }
+
+  .ramenHUD__audioBar {
     height: 2.05rem;
-    padding: 0 0.72rem;
-    gap: 0.42rem;
+    padding: 0 0.58rem;
+    gap: 0.35rem;
   }
 
-  .ramenHUD__brandName {
-    font-size: 0.74rem;
+  .ramenHUD__soundBtn {
+    font-size: 0.58rem;
+    gap: 0.28rem;
   }
 
-  .ramenHUD__brandJp {
+  .ramenHUD__audioSep,
+  .ramenHUD__musicNote,
+  .ramenHUD__nowLabel,
+  .ramenHUD__trackName {
     display: none;
   }
 
-  .ramenHUD__controls {
-    gap: 0.35rem;
+  .ramenHUD__eq {
+    margin-left: 0;
+    height: 10px;
+  }
+
+  .ramenHUD__gearBtn {
+    width: 2.05rem;
+    height: 2.05rem;
   }
 
   .ramenHUD__ctrl {
     height: 2.05rem;
     padding: 0 0.7rem;
-    font-size: 0.62rem;
+    font-size: 0.6rem;
   }
 
   .ramenHUD__mixer {
-    width: min(300px, calc(100vw - 1.3rem));
-    max-height: calc(100dvh - 13.5rem);
+    width: min(300px, calc(100vw - 1.1rem));
+    max-height: calc(100dvh - 12rem);
     overflow-y: auto;
     padding: 0.78rem 0.85rem 0.82rem;
     gap: 0.6rem;
   }
 
-  .ramenHUD__radio {
-    max-width: calc(100vw - 1.3rem);
-    padding: 0.2rem 0.34rem;
-    gap: 0.25rem;
-  }
-
   .ramenHUD__radioBtn {
-    width: 1.85rem;
-    height: 1.85rem;
-    font-size: 0.68rem;
+    width: 1.8rem;
+    height: 1.8rem;
+    font-size: 0.66rem;
   }
 
   .ramenHUD__radioBtn--play {
-    font-size: 0.58rem;
+    font-size: 0.56rem;
   }
 
   .ramenHUD__radioTitle {
-    max-width: 124px;
     font-size: 0.6rem;
   }
 
   .ramenHUD__actions {
-    max-width: calc(100vw - 1.3rem);
+    max-width: calc(100vw - 1.1rem);
     padding: 0.24rem;
     gap: 0.3rem;
   }
 
   .ramenHUD__pill {
     height: 1.98rem;
-    padding: 0 0.74rem;
+    padding: 0 0.78rem;
     font-size: 0.62rem;
   }
 
   .ramenHUD__hint {
-    max-width: calc(100vw - 1.3rem);
+    max-width: calc(100vw - 1.1rem);
     font-size: 0.58rem;
     padding: 0.18rem 0.6rem;
+  }
+
+  .ramenHUD__bottom--seated {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'left center'
+      'right right';
+    gap: 0.42rem;
+  }
+
+  .ramenHUD__seatedCenter {
+    justify-self: end;
+  }
+
+  .ramenHUD__backBtn {
+    height: 2.05rem;
+    padding: 0 0.72rem;
+    font-size: 0.58rem;
+    gap: 0.28rem;
+  }
+
+  .ramenHUD__readMenuBtn {
+    min-width: 138px;
+    padding: 0.32rem 0.82rem;
+  }
+
+  .ramenHUD__readMenuTop {
+    font-size: 0.7rem;
+    gap: 0.32rem;
+  }
+
+  .ramenHUD__readMenuSub {
+    font-size: 0.5rem;
+  }
+
+  .ramenHUD__controlsPill {
+    height: 1.9rem;
+    padding: 0 0.72rem;
+    font-size: 0.56rem;
+  }
+
+  .ramenHUD__controlsDesktop {
+    display: none;
+  }
+
+  .ramenHUD__controlsMobile {
+    display: inline-flex;
+  }
+
+  .ramenHUD__skipBtn {
+    height: 2.05rem;
+    padding: 0 0.88rem;
+    font-size: 0.62rem;
   }
 }
 
 /* ---------- Reduced Motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
+  .ramenHUD__eq.is-playing .ramenHUD__eqBar {
+    animation: none;
+  }
+
   .ramenHUD__ctrl,
-  .ramenHUD__soundDot,
+  .ramenHUD__soundBtn,
+  .ramenHUD__gearBtn,
   .ramenHUD__mixerMute,
   .ramenHUD__slider::-webkit-slider-thumb,
   .ramenHUD__slider::-moz-range-thumb,
   .ramenHUD__radioBtn,
   .ramenHUD__radioDot,
+  .ramenHUD__replayBtn,
+  .ramenHUD__menuPrompt,
   .ramenHUD__pill,
+  .ramenHUD__backBtn,
+  .ramenHUD__readMenuBtn,
+  .ramenHUD__skipBtn,
   .ramenHUD__srNav,
   .ramenHUD__progressFill {
     transition: none;

@@ -1,0 +1,1179 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const PROJECT_ROOT = path.resolve(__dirname, '..')
+
+const AUDIT_SCRIPT =
+  process.env.AUDIT_3D_SCRIPT ||
+  'C:\\Users\\VillianInGlasses\\.gemini\\config\\skills\\3d-web-perf-audit\\scripts\\audit-3d-project.mjs'
+
+const CHROME_PATH =
+  process.env.CHROME_PATH ||
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+
+const QA_SHOTS_DIR =
+  process.env.QA_SHOTS_DIR ||
+  'C:\\Users\\VillianInGlasses\\.gemini\\antigravity\\brain\\6e9a7182-58ac-4413-8e26-327447989cd9\\scratch\\qa_shots'
+
+const EXISTING_GLBS = [
+  'artemis-cat.glb',
+  'daruma.glb',
+  'diana-cat.glb',
+  'komainu-agyo.glb',
+  'komainu-ungyo.glb',
+  'luna-cat.glb',
+  'ramen-chef.glb',
+  'shiba-ronin.glb',
+]
+
+const BEDROOM_GLBS = [
+  'bedroom-bed.glb',
+  'bedroom-desk.glb',
+  'bedroom-chair.glb',
+  'bedroom-laptop.glb',
+  'bedroom-dresser.glb',
+  'bedroom-bookshelf.glb',
+  'bedroom-lamp.glb',
+  'bedroom-plants.glb',
+]
+
+const MAX_GLB_BYTES = 500 * 1024
+const MAX_TOTAL_GLB_BYTES = 2 * 1024 * 1024
+
+const args = new Set(process.argv.slice(2))
+const staticOnly = args.has('--static-only')
+const liveOnly = args.has('--live-only')
+
+function fail(msg) {
+  throw new Error(msg)
+}
+
+function logSection(title) {
+  console.log(`\n=== ${title} ===`)
+}
+
+function logPass(msg) {
+  console.log(`  [PASS] ${msg}`)
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function runCommand(cmd, cmdArgs, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, cmdArgs, {
+      cwd: options.cwd || PROJECT_ROOT,
+      shell: Boolean(options.shell),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString()
+    })
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString()
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      resolve({ code, stdout, stderr })
+    })
+  })
+}
+
+function stripCssComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+async function runStaticChecks() {
+  logSection('1. Static Invariants')
+
+  // 1a. audit-3d-project.mjs
+  if (!fs.existsSync(AUDIT_SCRIPT)) {
+    fail(`Missing audit script at ${AUDIT_SCRIPT}`)
+  }
+  const auditRes = await runCommand(process.execPath, [AUDIT_SCRIPT, PROJECT_ROOT, '--json'])
+  let auditJson = null
+  try {
+    auditJson = JSON.parse(auditRes.stdout)
+  } catch {
+    fail(`audit-3d-project.mjs did not return valid JSON:\n${auditRes.stdout}\n${auditRes.stderr}`)
+  }
+
+  const high = Number(auditJson?.counts?.HIGH ?? -1)
+  const medium = Number(auditJson?.counts?.MEDIUM ?? -1)
+  const low = Number(auditJson?.counts?.LOW ?? -1)
+  if (auditRes.code !== 0 || high !== 0 || medium !== 0 || low !== 0) {
+    fail(
+      `audit-3d-project.mjs failed (exit=${auditRes.code}, HIGH=${high}, MEDIUM=${medium}, LOW=${low}):\n${JSON.stringify(
+        auditJson.findings || auditJson,
+        null,
+        2
+      )}`
+    )
+  }
+  logPass(`audit-3d-project.mjs passed (0 HIGH, 0 MEDIUM, 0 LOW)`)
+
+  // 1b. 16 GLB count + per-file <= 500KB + total <= 2.0MB
+  const modelsDir = path.join(PROJECT_ROOT, 'public', 'models')
+  if (!fs.existsSync(modelsDir)) {
+    fail(`Missing models directory: ${modelsDir}`)
+  }
+  const requiredGlbs = [...EXISTING_GLBS, ...BEDROOM_GLBS]
+  const foundGlbs = fs
+    .readdirSync(modelsDir)
+    .filter((f) => f.toLowerCase().endsWith('.glb'))
+    .sort()
+
+  for (const file of requiredGlbs) {
+    if (!foundGlbs.includes(file)) {
+      fail(`Missing required GLB in public/models/: ${file}`)
+    }
+  }
+  if (foundGlbs.length !== 16) {
+    fail(`Expected exactly 16 GLBs in public/models/, found ${foundGlbs.length}: ${foundGlbs.join(', ')}`)
+  }
+
+  let totalBytes = 0
+  for (const file of foundGlbs) {
+    const size = fs.statSync(path.join(modelsDir, file)).size
+    if (size <= 0) {
+      fail(`Empty GLB file: ${file}`)
+    }
+    if (size > MAX_GLB_BYTES) {
+      fail(`${file} exceeds 500 KB budget (${(size / 1024).toFixed(1)} KB)`)
+    }
+    totalBytes += size
+  }
+  if (totalBytes > MAX_TOTAL_GLB_BYTES) {
+    fail(`Total GLB size exceeds 2.0 MB budget (${(totalBytes / (1024 * 1024)).toFixed(2)} MB)`)
+  }
+  logPass(
+    `All 16 GLBs present, each <= 500 KB, total ${(totalBytes / (1024 * 1024)).toFixed(2)} MB <= 2.00 MB`
+  )
+
+  // 1c. CREDITS.md credits all 8 bedroom-*.glb files
+  const creditsPath = path.join(PROJECT_ROOT, 'CREDITS.md')
+  if (!fs.existsSync(creditsPath)) {
+    fail(`Missing CREDITS.md`)
+  }
+  const creditsText = fs.readFileSync(creditsPath, 'utf8')
+  for (const file of BEDROOM_GLBS) {
+    if (!creditsText.includes(file)) {
+      fail(`CREDITS.md is missing attribution for ${file}`)
+    }
+  }
+  logPass(`CREDITS.md attributes all 8 bedroom-*.glb assets`)
+
+  // 1d. Zero backdrop-filter in ramen.css & oshinagaki.css
+  const cssTargets = [
+    path.join(PROJECT_ROOT, 'src', 'styles', 'ramen.css'),
+    path.join(PROJECT_ROOT, 'src', 'styles', 'oshinagaki.css'),
+  ]
+  for (const cssPath of cssTargets) {
+    const raw = fs.readFileSync(cssPath, 'utf8')
+    const stripped = stripCssComments(raw)
+    if (/(?:-webkit-)?backdrop-filter\s*:/i.test(stripped)) {
+      fail(`Found forbidden backdrop-filter declaration in ${path.relative(PROJECT_ROOT, cssPath)}`)
+    }
+  }
+  logPass(`Zero backdrop-filter / -webkit-backdrop-filter in ramen.css & oshinagaki.css`)
+
+  // 1e. Production build
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+  const buildRes = await runCommand(npmCmd, ['run', 'build'], { shell: process.platform === 'win32' })
+  if (buildRes.code !== 0) {
+    fail(`npm run build failed (exit=${buildRes.code}):\n${buildRes.stdout}\n${buildRes.stderr}`)
+  }
+  if (!fs.existsSync(path.join(PROJECT_ROOT, 'dist', 'index.html'))) {
+    fail(`dist/index.html missing after build`)
+  }
+  logPass(`npm run build succeeded (exit 0)`)
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+async function startVitePreview(port) {
+  const viteBin = path.join(PROJECT_ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
+  if (!fs.existsSync(viteBin)) {
+    fail(`Vite binary not found at ${viteBin}`)
+  }
+  const proc = spawn(
+    process.execPath,
+    [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+
+  const url = `http://127.0.0.1:${port}/`
+  const deadline = Date.now() + 15000
+  let logs = ''
+  proc.stdout.on('data', (c) => {
+    logs += c.toString()
+  })
+  proc.stderr.on('data', (c) => {
+    logs += c.toString()
+  })
+
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      fail(`vite preview exited prematurely (${proc.exitCode}):\n${logs}`)
+    }
+    try {
+      const res = await fetch(url)
+      if (res.ok) {
+        return {
+          url,
+          stop: () =>
+            new Promise((resolve) => {
+              if (proc.exitCode !== null) return resolve()
+              proc.once('exit', resolve)
+              proc.kill()
+              setTimeout(resolve, 1500)
+            }),
+        }
+      }
+    } catch {
+      // Server still starting
+    }
+    await sleep(150)
+  }
+  proc.kill()
+  fail(`Timed out waiting for vite preview on ${url}\n${logs}`)
+}
+
+class CdpBrowser {
+  constructor(proc, ws, userDataDir) {
+    this.proc = proc
+    this.ws = ws
+    this.userDataDir = userDataDir
+    this.seq = 1
+    this.pending = new Map()
+    this.listeners = new Map()
+
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data)
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id)
+        this.pending.delete(msg.id)
+        if (msg.error) {
+          reject(new Error(`${msg.error.message} (${msg.error.code})`))
+        } else {
+          resolve(msg.result)
+        }
+        return
+      }
+      if (msg.method) {
+        const set = this.listeners.get(msg.method)
+        if (set) {
+          for (const cb of set) cb(msg.params, msg.sessionId)
+        }
+      }
+    }
+  }
+
+  on(method, cb) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set())
+    this.listeners.get(method).add(cb)
+    return () => this.listeners.get(method)?.delete(cb)
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    return new Promise((resolve, reject) => {
+      const id = this.seq++
+      this.pending.set(id, { resolve, reject })
+      const payload = sessionId ? { id, method, params, sessionId } : { id, method, params }
+      this.ws.send(JSON.stringify(payload))
+    })
+  }
+
+  async newPage({ width, height, mobile = false, deviceScaleFactor = 1 }) {
+    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' })
+    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true })
+    const page = new CdpPage(this, targetId, sessionId)
+    await page.init({ width, height, mobile, deviceScaleFactor })
+    return page
+  }
+
+  async close() {
+    try {
+      await this.send('Browser.close')
+    } catch {
+      // Ignore if already closed
+    }
+    try {
+      this.ws.close()
+    } catch {
+      // Ignore
+    }
+    if (this.proc.exitCode === null) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            this.proc.kill('SIGKILL')
+          } catch {
+            // Ignore
+          }
+          resolve()
+        }, 2500)
+        this.proc.once('exit', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    }
+    for (let i = 0; i < 6; i++) {
+      try {
+        fs.rmSync(this.userDataDir, { recursive: true, force: true })
+        break
+      } catch {
+        await sleep(200)
+      }
+    }
+  }
+}
+
+class CdpPage {
+  constructor(browser, targetId, sessionId) {
+    this.browser = browser
+    this.targetId = targetId
+    this.sessionId = sessionId
+    this.errors = []
+    this._unsubs = []
+  }
+
+  send(method, params = {}) {
+    return this.browser.send(method, params, this.sessionId)
+  }
+
+  async init({ width, height, mobile, deviceScaleFactor }) {
+    await this.send('Page.enable')
+    await this.send('Runtime.enable')
+    await this.send('Log.enable')
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor,
+      mobile,
+    })
+    if (mobile) {
+      await this.send('Emulation.setTouchEmulationEnabled', {
+        enabled: true,
+        maxTouchPoints: 5,
+      })
+    }
+
+    this._unsubs.push(
+      this.browser.on('Runtime.consoleAPICalled', (params, sid) => {
+        if (sid !== this.sessionId) return
+        if (params.type === 'error') {
+          const text = (params.args || [])
+            .map((a) => a.value ?? a.description ?? JSON.stringify(a))
+            .join(' ')
+          this.errors.push(`console.error: ${text}`)
+        }
+      }),
+      this.browser.on('Runtime.exceptionThrown', (params, sid) => {
+        if (sid !== this.sessionId) return
+        const det = params.exceptionDetails
+        const text = det?.exception?.description || det?.text || 'Uncaught exception'
+        this.errors.push(`pageerror: ${text}`)
+      }),
+      this.browser.on('Log.entryAdded', (params, sid) => {
+        if (sid !== this.sessionId) return
+        if (params.entry?.level === 'error') {
+          const url = params.entry.url || ''
+          if (
+            params.entry.source === 'network' &&
+            (url.startsWith('https://fonts.googleapis.com') ||
+              url.startsWith('https://fonts.gstatic.com') ||
+              /\/api\/contributions(?:\?|$)/.test(url))
+          ) {
+            return
+          }
+          this.errors.push(`log.error: ${params.entry.text} (${url})`)
+        }
+      })
+    )
+  }
+
+  async goto(url) {
+    const loadPromise = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off()
+        reject(new Error(`Timed out waiting for Page.loadEventFired on ${url}`))
+      }, 20000)
+      const off = this.browser.on('Page.loadEventFired', (_p, sid) => {
+        if (sid !== this.sessionId) return
+        clearTimeout(timer)
+        off()
+        resolve()
+      })
+    })
+    await this.send('Page.navigate', { url })
+    await loadPromise
+  }
+
+  async eval(fnOrExpr, ...fnArgs) {
+    const expression =
+      typeof fnOrExpr === 'function'
+        ? `(${fnOrExpr.toString()})(...${JSON.stringify(fnArgs)})`
+        : fnOrExpr
+    const res = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    if (res.exceptionDetails) {
+      throw new Error(
+        res.exceptionDetails.exception?.description ||
+          res.exceptionDetails.text ||
+          'Runtime.evaluate exception'
+      )
+    }
+    return res.result?.value
+  }
+
+  async waitFor(predicateFn, { timeoutMs = 20000, intervalMs = 100, label = 'condition' } = {}) {
+    const deadline = Date.now() + timeoutMs
+    let lastVal = null
+    while (Date.now() < deadline) {
+      lastVal = await this.eval(predicateFn)
+      if (lastVal) return lastVal
+      await sleep(intervalMs)
+    }
+    fail(`Timed out waiting for ${label} after ${timeoutMs}ms (last=${JSON.stringify(lastVal)})`)
+  }
+
+  async clickCenter(box, label = 'element') {
+    if (!box) fail(`Cannot click missing ${label}`)
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y,
+    })
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+    })
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+    })
+  }
+
+  async pressKey(key, code, keyCode) {
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+    })
+    await sleep(40)
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+    })
+  }
+
+  async holdKey(key, code, keyCode, durationMs) {
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+    })
+    await sleep(durationMs)
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+    })
+  }
+
+  async screenshot(filename) {
+    let targetDir = QA_SHOTS_DIR
+    try {
+      fs.mkdirSync(targetDir, { recursive: true })
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EACCES') && !process.env.QA_SHOTS_DIR) {
+        targetDir = path.join(os.tmpdir(), 'ramen-qa-shots')
+        fs.mkdirSync(targetDir, { recursive: true })
+      } else {
+        throw err
+      }
+    }
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
+    const outPath = path.join(targetDir, filename)
+    fs.writeFileSync(outPath, Buffer.from(data, 'base64'))
+    return outPath
+  }
+
+  async close() {
+    for (const off of this._unsubs) off()
+    await this.browser.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {})
+  }
+}
+
+async function launchHeadlessChrome() {
+  if (!fs.existsSync(CHROME_PATH)) {
+    fail(`Chrome executable not found at ${CHROME_PATH}`)
+  }
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ramen-qa-chrome-'))
+  const proc = spawn(
+    CHROME_PATH,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu-sandbox',
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-webgl',
+      '--enable-unsafe-swiftshader',
+      '--ignore-gpu-blocklist',
+      '--autoplay-policy=no-user-gesture-required',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--window-size=1440,900',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`,
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = ''
+    const timer = setTimeout(() => {
+      proc.kill()
+      reject(new Error(`Timed out waiting for Chrome DevTools WS:\n${stderr}`))
+    }, 15000)
+
+    proc.stderr.on('data', (chunk) => {
+      stderr += chunk.toString()
+      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[1])
+      }
+    })
+    proc.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
+
+  const ws = new WebSocket(wsUrl)
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve
+    ws.onerror = reject
+  })
+
+  return new CdpBrowser(proc, ws, userDataDir)
+}
+
+async function assertNoBackdropFilter(page, contextLabel) {
+  const offenders = await page.eval(() => {
+    const bad = []
+    for (const el of document.querySelectorAll('.ramenHUD, .ramenHUD *, .flipbookOverlay, .flipbookOverlay *, .ramenIntro, .ramenIntro *')) {
+      const style = window.getComputedStyle(el)
+      const bf = style.backdropFilter || style.webkitBackdropFilter || 'none'
+      if (bf && bf !== 'none') {
+        bad.push(`${el.tagName}.${el.className}: ${bf}`)
+      }
+    }
+    return bad
+  })
+  if (offenders.length > 0) {
+    fail(`Found non-none backdropFilter in ${contextLabel}: ${offenders.join('; ')}`)
+  }
+}
+
+async function findButtonRect(page, selectorOrRegex) {
+  return page.eval((spec) => {
+    let el = null
+    if (spec.selector) {
+      el = document.querySelector(spec.selector)
+    }
+    if (!el && spec.textRegex) {
+      const re = new RegExp(spec.textRegex, 'i')
+      for (const btn of document.querySelectorAll('button')) {
+        const style = window.getComputedStyle(btn)
+        if (style.display === 'none' || style.visibility === 'hidden') continue
+        if (re.test(btn.textContent || '') || re.test(btn.getAttribute('aria-label') || '')) {
+          el = btn
+          break
+        }
+      }
+    }
+    if (!el) return null
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+      text: (el.textContent || '').trim(),
+    }
+  }, selectorOrRegex)
+}
+
+async function waitForLoaderDone(page) {
+  try {
+    await page.waitFor(
+      () => {
+        const loader = document.querySelector('.ramenLoader')
+        const chunkLoader = document.querySelector('[aria-label="Loading Shirogane Ramen 3D portfolio"]')
+        if (chunkLoader) return false
+        if (!loader) return true
+        const style = window.getComputedStyle(loader)
+        return loader.classList.contains('is-leaving') || style.opacity === '0' || style.display === 'none'
+      },
+      { timeoutMs: 90000, intervalMs: 150, label: 'loader completion (100%)' }
+    )
+  } catch (err) {
+    const diag = await page
+      .eval(() => ({
+        pct: document.querySelector('.ramenLoader__pct')?.textContent,
+        stage: document.querySelector('.ramenLoader__stage')?.textContent,
+        alert: document.querySelector('[role="alert"]')?.innerText,
+      }))
+      .catch(() => null)
+    fail(`${err.message}; diag=${JSON.stringify(diag)}; errors=${JSON.stringify(page.errors)}`)
+  }
+}
+
+async function getPerfDebug(page) {
+  return page.eval(() => window.__RAMEN_PERF_DEBUG__ || null)
+}
+
+async function runDesktopSuite(browser, baseUrl) {
+  logSection('2. Desktop Live WebGL QA (1440x900)')
+  const page = await browser.newPage({ width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 })
+
+  try {
+    await page.goto(baseUrl)
+    await waitForLoaderDone(page)
+    logPass('Desktop loader reached 100% and dismissed')
+
+    // Confirm WebGL canvas is mounted
+    const hasCanvas = await page.eval(() => {
+      const c = document.querySelector('.ramen__canvasWrap canvas')
+      return Boolean(c && c.width > 0 && c.height > 0)
+    })
+    if (!hasCanvas) fail('WebGL canvas not mounted or zero-sized on desktop')
+
+    // Observe intro start (Skip Intro button visible)
+    await page.waitFor(
+      () => {
+        for (const btn of document.querySelectorAll('button')) {
+          if (/skip\s*intro/i.test(btn.textContent || '')) return true
+        }
+        return Boolean(document.querySelector('[data-skip-intro="true"]'))
+      },
+      { timeoutMs: 10000, intervalMs: 80, label: 'Skip Intro visibility during opening cinematic' }
+    )
+
+    // Measure live WebGL frame rate (SwiftShader CPU vs GPU) so intro/camera waits scale cleanly
+    const measuredFps = await page.eval(
+      () =>
+        new Promise((resolve) => {
+          const t0 = performance.now()
+          let frames = 0
+          const tick = () => {
+            frames += 1
+            if (frames >= 4) {
+              const dtMs = Math.max(16, performance.now() - t0)
+              resolve((frames * 1000) / dtMs)
+            } else {
+              requestAnimationFrame(tick)
+            }
+          }
+          requestAnimationFrame(tick)
+        })
+    )
+    const simScale = Math.max(1, 1 / Math.max(0.02, Math.min(1, measuredFps * 0.05)))
+    logPass(`Live WebGL rate ~${measuredFps.toFixed(1)} FPS (simScale=${simScale.toFixed(1)}x)`)
+
+    // Capture 01-intro-laptop.png as eyelids open onto the glowing Windows desktop laptop
+    await page.waitFor(
+      () => {
+        const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
+        if (phase === 'intro_seated') return true
+        if (phase === 'intro_blink') {
+          const lid = document.querySelector('.ramenIntro__eyelid--top')
+          const m = (lid?.style?.transform || '').match(/scaleY\(([\d.]+)\)/)
+          return m ? Number(m[1]) <= 0.48 : false
+        }
+        return false
+      },
+      { timeoutMs: Math.max(30000, Math.round(8000 * simScale)), intervalMs: 50, label: 'laptop view during intro_blink/intro_seated' }
+    )
+    await page.screenshot('01-intro-laptop.png')
+    logPass('Captured 01-intro-laptop.png during intro_blink/intro_seated')
+
+    // Wait deterministically for intro_walk (standing up & walking across dark rainy bedroom)
+    await page.waitFor(
+      () => document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase') === 'intro_walk',
+      { timeoutMs: Math.max(30000, Math.round(8000 * simScale)), intervalMs: 60, label: 'data-intro-phase === intro_walk' }
+    )
+    await page.screenshot('02-intro-walk.png')
+    logPass('Captured 02-intro-walk.png during intro_walk')
+
+    // Wait deterministically for intro_shrink -> shelf_ready
+    await page.waitFor(
+      () => {
+        const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
+        if (phase !== 'shelf_ready') return false
+        for (const btn of document.querySelectorAll('button')) {
+          if (/skip\s*intro/i.test(btn.textContent || '')) return false
+        }
+        for (const btn of document.querySelectorAll('button')) {
+          if (/enter\s*shop/i.test(btn.textContent || '')) return true
+        }
+        return false
+      },
+      { timeoutMs: Math.max(90000, Math.round(12000 * simScale)), intervalMs: 150, label: 'data-intro-phase === shelf_ready after intro_shrink' }
+    )
+    await sleep(600)
+    await assertNoBackdropFilter(page, 'desktop shelf_ready')
+    await page.screenshot('03-shelf-landing.png')
+    logPass('Intro completed cleanly into shelf_ready & captured 03-shelf-landing.png')
+
+    const shelfPerf = await getPerfDebug(page)
+    if (!shelfPerf || typeof shelfPerf.drawCalls !== 'number' || typeof shelfPerf.totalZones !== 'number') {
+      fail(`window.__RAMEN_PERF_DEBUG__ missing or invalid at shelf: ${JSON.stringify(shelfPerf)}`)
+    }
+    logPass(`Shelf telemetry: ${JSON.stringify(shelfPerf)}`)
+
+    // Enter Shop -> Seated Counter
+    const enterBtn = await findButtonRect(page, { textRegex: '^\\s*enter\\s*shop\\s*$' })
+    await page.clickCenter(enterBtn, 'Enter Shop button')
+
+    await page.waitFor(
+      () =>
+        Boolean(document.querySelector('.ramenHUD__backBtn')) &&
+        Boolean(document.querySelector('.ramenHUD__readMenuBtn')) &&
+        Boolean(document.querySelector('.ramenHUD__menuPrompt')),
+      { timeoutMs: Math.max(45000, Math.round(6000 * simScale)), intervalMs: 200, label: 'seated counter transition' }
+    )
+    await sleep(Math.min(18000, Math.round(1200 * simScale)))
+
+    // Assert all 6 Image-1 HUD elements are visible
+    const hudAudit = await page.eval(() => {
+      const checkVis = (sel, textRe) => {
+        let el = sel ? document.querySelector(sel) : null
+        if (!el && textRe) {
+          const re = new RegExp(textRe, 'i')
+          el = [...document.querySelectorAll('button, div, span')].find((n) => re.test(n.textContent || '')) || null
+        }
+        if (!el) return { ok: false, reason: 'missing' }
+        const s = window.getComputedStyle(el)
+        const r = el.getBoundingClientRect()
+        return {
+          ok: s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.2 && r.width > 0 && r.height > 0,
+          text: (el.textContent || '').trim().slice(0, 80),
+        }
+      }
+      return {
+        plaque: checkVis('.ramenHUD__plaque'),
+        topRight: checkVis('.ramenHUD__topRight'),
+        menuPrompt: checkVis('.ramenHUD__menuPrompt'),
+        backBtn: checkVis('.ramenHUD__backBtn', 'back\\s*to\\s*shelf'),
+        readMenuBtn: checkVis('.ramenHUD__readMenuBtn', 'read\\s*menu'),
+        controlsPill: checkVis('.ramenHUD__controlsPill', 'look\\s*around'),
+      }
+    })
+    for (const [key, res] of Object.entries(hudAudit)) {
+      if (!res?.ok) {
+        fail(`Image-1 HUD element "${key}" not visible: ${JSON.stringify(res)}`)
+      }
+    }
+    if (
+      !hudAudit.plaque.text.toUpperCase().includes('SHIROGANE RAMEN') ||
+      !hudAudit.plaque.text.includes('白銀ラーメン')
+    ) {
+      fail(`Plaque missing expected English/Japanese title: "${hudAudit.plaque.text}"`)
+    }
+    await assertNoBackdropFilter(page, 'desktop seated HUD')
+    await page.screenshot('04-seated-hud.png')
+    logPass('All 6 Image-1 HUD elements verified & captured 04-seated-hud.png')
+
+    const seatedPerf = await getPerfDebug(page)
+    if (!seatedPerf || seatedPerf.culledCount <= 0) {
+      fail(`Expected culledCount > 0 at seated counter, got ${JSON.stringify(seatedPerf)}`)
+    }
+    logPass(`Seated telemetry (culling active): ${JSON.stringify(seatedPerf)}`)
+
+    // Look right toward red noren curtains / dark rainy bedroom using 'D' key (14 taps * 0.14 rad = full -105 deg clamp)
+    for (let i = 0; i < 14; i++) {
+      await page.pressKey('d', 'KeyD', 68)
+      await sleep(70)
+    }
+    await sleep(Math.min(18000, Math.round(1200 * simScale)))
+    await page.screenshot('05-bedroom-lookout.png')
+    logPass('Looked right into dark rainy bedroom & captured 05-bedroom-lookout.png')
+
+    const lookoutPerf = await getPerfDebug(page)
+    if (!lookoutPerf || lookoutPerf.culledCount <= 0) {
+      fail(`Expected culledCount > 0 when looking out toward bedroom, got ${JSON.stringify(lookoutPerf)}`)
+    }
+    logPass(`Lookout telemetry (culling active): ${JSON.stringify(lookoutPerf)}`)
+
+    // Assert measurable draw-call reduction (>= 20% per SPEC.md § 5) across views with active culling
+    const maxDraw = Math.max(shelfPerf.drawCalls, seatedPerf.drawCalls, lookoutPerf.drawCalls)
+    const minDraw = Math.min(shelfPerf.drawCalls, seatedPerf.drawCalls, lookoutPerf.drawCalls)
+    const reductionPct = maxDraw > 0 ? ((maxDraw - minDraw) / maxDraw) * 100 : 0
+    if (seatedPerf.culledCount <= 0 || lookoutPerf.culledCount <= 0 || reductionPct < 20) {
+      fail(
+        `Insufficient culling telemetry reduction (${reductionPct.toFixed(1)}% < 20%): shelf=${JSON.stringify(
+          shelfPerf
+        )}, seated=${JSON.stringify(seatedPerf)}, lookout=${JSON.stringify(lookoutPerf)}`
+      )
+    }
+    logPass(`Measurable draw-call reduction confirmed (${reductionPct.toFixed(1)}% >= 20% across views)`)
+
+    // Turn back left to face counter
+    for (let i = 0; i < 14; i++) {
+      await page.pressKey('a', 'KeyA', 65)
+      await sleep(70)
+    }
+    await sleep(Math.min(18000, Math.round(1200 * simScale)))
+
+    // Press [E] to open Oshinagaki 5-spread flipbook
+    await page.pressKey('e', 'KeyE', 69)
+    await page.waitFor(
+      () => {
+        const overlay = document.querySelector('.flipbookOverlay')
+        if (!overlay) return false
+        const s = window.getComputedStyle(overlay)
+        return s.visibility !== 'hidden' && Number(s.opacity) > 0.9 && Boolean(document.querySelector('.flipbook'))
+      },
+      { timeoutMs: Math.max(20000, Math.round(5000 * simScale)), intervalMs: 120, label: 'menu open via [E] key' }
+    )
+    await sleep(500)
+    await assertNoBackdropFilter(page, 'menu open')
+    await page.screenshot('06-menu-open.png')
+    logPass('Opened 5-spread Oshinagaki menu via [E] & captured 06-menu-open.png')
+
+    // Close menu via [E] and wait for full menuPhase === 'closed' (seated HUD buttons remounted)
+    await page.pressKey('e', 'KeyE', 69)
+    await page.waitFor(
+      () => {
+        const overlay = document.querySelector('.flipbookOverlay')
+        const overlayHidden =
+          !overlay ||
+          window.getComputedStyle(overlay).visibility === 'hidden' ||
+          window.getComputedStyle(overlay).display === 'none' ||
+          Number(window.getComputedStyle(overlay).opacity) < 0.05
+        return overlayHidden && Boolean(document.querySelector('.ramenHUD__readMenuBtn'))
+      },
+      { timeoutMs: Math.max(20000, Math.round(5000 * simScale)), intervalMs: 120, label: 'menu close via [E] key' }
+    )
+    await sleep(400)
+
+    // Open unified Sound/EQ/Settings popover
+    const gearBtn = await findButtonRect(page, { selector: 'button[aria-controls="ramen-sound-mixer"]' })
+    await page.clickCenter(gearBtn, 'Settings gear button')
+    await page.waitFor(
+      () => Boolean(document.querySelector('#ramen-sound-mixer')),
+      { timeoutMs: 8000, intervalMs: 100, label: '#ramen-sound-mixer popover' }
+    )
+    await sleep(250)
+    await assertNoBackdropFilter(page, 'mixer popover open')
+    await page.screenshot('07-mixer-open.png')
+    logPass('Opened unified settings/mixer popover & captured 07-mixer-open.png')
+
+    // Verify 5 channel sliders + sound toggle + radio controls + Replay Intro
+    const mixerCheck = await page.eval(() => {
+      const mixer = document.querySelector('#ramen-sound-mixer')
+      if (!mixer) return { ok: false, reason: 'missing mixer' }
+      const sliders = mixer.querySelectorAll('.ramenHUD__slider')
+      const soundBtn = document.querySelector('[data-sound-toggle="true"]')
+      const radioPlay = document.querySelector('[data-radio-toggle="true"]')
+      const replayBtn =
+        mixer.querySelector('[data-replay-intro="true"]') ||
+        [...mixer.querySelectorAll('button')].find((b) => /replay\s*intro/i.test(b.textContent || ''))
+      return {
+        ok: sliders.length === 5 && Boolean(soundBtn) && Boolean(radioPlay) && Boolean(replayBtn),
+        sliderCount: sliders.length,
+        hasSoundBtn: Boolean(soundBtn),
+        hasRadioPlay: Boolean(radioPlay),
+        hasReplayBtn: Boolean(replayBtn),
+      }
+    })
+    if (!mixerCheck.ok) {
+      fail(`Mixer controls check failed: ${JSON.stringify(mixerCheck)}`)
+    }
+
+    // Exercise internal Mute toggle inside #ramen-sound-mixer (without closing popover)
+    const mixerMuteRect = await findButtonRect(page, { selector: '#ramen-sound-mixer .ramenHUD__mixerMute' })
+    await page.clickCenter(mixerMuteRect, 'Mixer Mute toggle')
+    await sleep(150)
+    await page.clickCenter(mixerMuteRect, 'Mixer Unmute toggle')
+    await sleep(150)
+
+    // Exercise Radio Prev / Play-Pause / Next inside #ramen-sound-mixer
+    const initialTrack = await page.eval(
+      () => document.querySelector('#ramen-sound-mixer .ramenHUD__radioTitle')?.textContent || ''
+    )
+    const prevBtnRect = await findButtonRect(page, { selector: '#ramen-sound-mixer button[aria-label*="Previous" i]' })
+    if (!prevBtnRect) fail('Radio Previous button not found')
+    const nextBtnRect = await findButtonRect(page, { selector: '#ramen-sound-mixer button[aria-label*="Next" i]' })
+    if (!nextBtnRect) fail('Radio Next button not found')
+    await page.clickCenter(nextBtnRect, 'Radio Next')
+    await sleep(200)
+    const nextTrack = await page.eval(
+      () => document.querySelector('#ramen-sound-mixer .ramenHUD__radioTitle')?.textContent || ''
+    )
+    if (nextTrack === initialTrack) {
+      fail(`Radio Next did not change track display ("${initialTrack}")`)
+    }
+    await page.clickCenter(prevBtnRect, 'Radio Previous')
+    await sleep(200)
+    const playBtnRect = await findButtonRect(page, { selector: '[data-radio-toggle="true"]' })
+    await page.clickCenter(playBtnRect, 'Radio Play/Pause')
+    await sleep(150)
+    await page.clickCenter(playBtnRect, 'Radio Resume')
+    await sleep(150)
+
+    // Exercise a slider change
+    await page.eval(() => {
+      const slider = document.querySelector('#ramen-mixer-music')
+      if (!slider) throw new Error('Missing #ramen-mixer-music')
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(slider, '45')
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+      slider.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    // Exercise top-right Sound toggle ([data-sound-toggle="true"]) -> OFF then ON, then reopen mixer for Replay Intro
+    const soundBtnRect = await findButtonRect(page, { selector: '[data-sound-toggle="true"]' })
+    await page.clickCenter(soundBtnRect, 'Top-right Sound toggle OFF')
+    await sleep(150)
+    const mutedLabel = await page.eval(() => document.querySelector('[data-sound-toggle="true"]')?.textContent || '')
+    if (!/OFF/i.test(mutedLabel)) fail(`Expected SOUND: OFF after toggle, got "${mutedLabel}"`)
+    await page.clickCenter(soundBtnRect, 'Top-right Sound toggle ON')
+    await sleep(150)
+    const gearBtnReopen = await findButtonRect(page, { selector: 'button[aria-controls="ramen-sound-mixer"]' })
+    await page.clickCenter(gearBtnReopen, 'Reopen Settings gear for Replay Intro')
+    await page.waitFor(
+      () => Boolean(document.querySelector('#ramen-sound-mixer')),
+      { timeoutMs: 4000, intervalMs: 80, label: 'reopened #ramen-sound-mixer' }
+    )
+    logPass('Verified Sound toggle, 5 sliders, and Radio Prev/Play/Next controls')
+
+    // Exercise Replay Intro -> Skip Intro
+    const replayRect = await findButtonRect(page, {
+      selector: '[data-replay-intro="true"]',
+      textRegex: 'replay\\s*intro',
+    })
+    await page.clickCenter(replayRect, 'Replay Intro button')
+    const skipRect = await page.waitFor(
+      () => {
+        for (const btn of document.querySelectorAll('button')) {
+          if (/skip\s*intro/i.test(btn.textContent || '')) {
+            const r = btn.getBoundingClientRect()
+            if (r.width > 0 && r.height > 0) {
+              return { x: r.left, y: r.top, width: r.width, height: r.height }
+            }
+          }
+        }
+        return null
+      },
+      { timeoutMs: 10000, intervalMs: 100, label: 'Replay Intro restarted cinematic' }
+    )
+    await sleep(300)
+    await page.clickCenter(skipRect, 'Skip Intro button')
+    await page.waitFor(
+      () => {
+        for (const btn of document.querySelectorAll('button')) {
+          if (/enter\s*shop/i.test(btn.textContent || '')) return true
+        }
+        return false
+      },
+      { timeoutMs: 10000, intervalMs: 100, label: 'Skip Intro snap to shelf_ready' }
+    )
+    logPass('Verified Replay Intro -> Skip Intro transition')
+
+    // Exercise Enter Shop -> Back to Shelf
+    const enterBtn2 = await findButtonRect(page, { textRegex: '^\\s*enter\\s*shop\\s*$' })
+    await page.clickCenter(enterBtn2, 'Enter Shop (2nd)')
+    await page.waitFor(
+      () =>
+        Boolean(document.querySelector('.ramenHUD__backBtn')) &&
+        Boolean(document.querySelector('.ramenHUD__readMenuBtn')),
+      { timeoutMs: Math.max(45000, Math.round(6000 * simScale)), intervalMs: 200, label: 'seated before Back to Shelf check' }
+    )
+    await sleep(Math.min(10000, Math.round(800 * simScale)))
+    const backBtn = await findButtonRect(page, { selector: '.ramenHUD__backBtn', textRegex: 'back\\s*to\\s*shelf' })
+    await page.clickCenter(backBtn, '← Back to Shelf')
+    await page.waitFor(
+      () => {
+        for (const btn of document.querySelectorAll('button')) {
+          if (/enter\s*shop/i.test(btn.textContent || '')) return true
+        }
+        return false
+      },
+      { timeoutMs: Math.max(45000, Math.round(6000 * simScale)), intervalMs: 200, label: 'return to shelf_ready via Back to Shelf' }
+    )
+    logPass('Verified ← Back to Shelf returns to Image-3 shelf view')
+
+    if (page.errors.length > 0) {
+      fail(`Desktop console/page errors encountered:\n${page.errors.join('\n')}`)
+    }
+    logPass('Desktop QA completed with 0 console errors & 0 page errors')
+  } finally {
+    await page.close()
+  }
+}
+
+async function runMobileSuite(browser, baseUrl) {
+  logSection('3. Mobile Live WebGL QA (390x844)')
+  const page = await browser.newPage({
+    width: 390,
+    height: 844,
+    mobile: true,
+    deviceScaleFactor: 2,
+  })
+
+  try {
+    await page.goto(baseUrl)
+    await waitForLoaderDone(page)
+
+    // Skip intro cleanly on mobile
+    const skipRect = await page.waitFor(
+      () => {
+        for (const btn of document.querySelectorAll('button')) {
+          if (/skip\s*intro/i.test(btn.textContent || '')) {
+            const r = btn.getBoundingClientRect()
+            if (r.width > 0 && r.height > 0) {
+              return { x: r.left, y: r.top, width: r.width, height: r.height }
+            }
+          }
+        }
+        return null
+      },
+      { timeoutMs: 8000, intervalMs: 80, label: 'mobile Skip Intro' }
+    )
+    await page.clickCenter(skipRect, 'Mobile Skip Intro')
+    await page.waitFor(
+      () => {
+        const phase = document.querySelector('[data-intro-phase]')?.getAttribute('data-intro-phase')
+        if (phase !== 'shelf_ready') return false
+        for (const btn of document.querySelectorAll('button')) {
+          if (/enter\s*shop/i.test(btn.textContent || '')) return true
+        }
+        return false
+      },
+      { timeoutMs: 8000, intervalMs: 80, label: 'mobile shelf_ready' }
+    )
+    await sleep(600)
+
+    const mobileOverflowShelf = await page.eval(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+    if (mobileOverflowShelf) fail('Horizontal overflow detected on mobile shelf view')
+    await assertNoBackdropFilter(page, 'mobile shelf')
+    await page.screenshot('09-mobile-shelf.png')
+    logPass('Captured 09-mobile-shelf.png (zero overflow)')
+
+    // Enter shop -> Mobile Seated HUD
+    const enterBtn = await findButtonRect(page, { textRegex: '^\\s*enter\\s*shop\\s*$' })
+    await page.clickCenter(enterBtn, 'Mobile Enter Shop')
+    await page.waitFor(
+      () =>
+        Boolean(document.querySelector('.ramenHUD__backBtn')) &&
+        Boolean(document.querySelector('.ramenHUD__readMenuBtn')),
+      { timeoutMs: 30000, intervalMs: 120, label: 'mobile seated counter' }
+    )
+    await sleep(2200)
+
+    const mobileLayoutCheck = await page.eval(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
+      const plaque = document.querySelector('.ramenHUD__plaque')?.getBoundingClientRect()
+      const topRight = document.querySelector('.ramenHUD__topRight')?.getBoundingClientRect()
+      const overlapTop =
+        plaque &&
+        topRight &&
+        !(
+          plaque.right <= topRight.left + 2 ||
+          topRight.right <= plaque.left + 2 ||
+          plaque.bottom <= topRight.top + 2 ||
+          topRight.bottom <= plaque.top + 2
+        )
+      return { overflow, overlapTop }
+    })
+    if (mobileLayoutCheck.overflow) fail('Horizontal overflow detected on mobile seated HUD')
+    if (mobileLayoutCheck.overlapTop) fail('Top-left plaque and top-right pill overlap on 390x844 mobile')
+
+    await assertNoBackdropFilter(page, 'mobile seated HUD')
+    await page.screenshot('08-mobile-seated.png')
+    logPass('Captured 08-mobile-seated.png (zero overflow, zero overlap)')
+
+    if (page.errors.length > 0) {
+      fail(`Mobile console/page errors encountered:\n${page.errors.join('\n')}`)
+    }
+    logPass('Mobile QA completed with 0 console errors & 0 page errors')
+  } finally {
+    await page.close()
+  }
+}
+
+async function main() {
+  if (!liveOnly) {
+    await runStaticChecks()
+  }
+  if (staticOnly) {
+    console.log('\nALL STATIC CHECKS PASSED')
+    return
+  }
+
+  const port = await getFreePort()
+  const preview = await startVitePreview(port)
+  let browser = null
+  try {
+    browser = await launchHeadlessChrome()
+    await runDesktopSuite(browser, preview.url)
+    await runMobileSuite(browser, preview.url)
+    console.log('\nALL STATIC & LIVE QA CHECKS PASSED')
+  } finally {
+    if (browser) await browser.close()
+    await preview.stop()
+  }
+}
+
+main().catch((err) => {
+  console.error(`\n[FAIL] ${err?.stack || err}`)
+  process.exit(1)
+})

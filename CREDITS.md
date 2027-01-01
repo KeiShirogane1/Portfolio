@@ -18,6 +18,56 @@ This portfolio's interactive 3D Ramen Book Nook scene uses a combination of open
   - **Base Rig:** `toon_cat_free.glb` from `DevTakao/threejs-cat`
   - **Modifications:** Re-skinned and re-proportioned in Blender into Luna, Artemis, and Diana with gold crescent moons and collar/bell accessories.
 
+### Bedroom Furniture Assets (`public/models/bedroom-*.glb`)
+
+- **Bed (`public/models/bedroom-bed.glb`)**
+  - **Original Asset:** "Bed" by `saravieira` (`pmndrs/market-assets`)
+  - **Source URL:** https://github.com/pmndrs/market-assets/tree/main/files/models/bed
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to metric single-bed proportions (`1.24m × 0.88m × 2.05m`, `min.y = 0`), oriented headboard toward `+Z`, recolored walnut frame / warm terracotta blanket / cream mattress, decimated (`COLLAPSE`) to ~3,263 triangles, and exported with Draco compression level 6.
+
+- **Study Desk (`public/models/bedroom-desk.glb`)**
+  - **Original Asset:** "Metal Office Desk" (`metal_office_desk`) by Ulan Cabanilla (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/metal_office_desk
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `1.48m × 0.75m × 0.74m` (`deskTopY = 0.750`, `min.y = 0`), decimated to ~2,593 triangles, textures downscaled to `<= 512px` JPEG, and exported with Draco compression level 6.
+
+- **Ergonomic Swivel Office Chair (`public/models/bedroom-chair.glb`)**
+  - **Original Asset:** "Office Chair" by `saravieira` (`pmndrs/market-assets`)
+  - **Source URL:** https://github.com/pmndrs/market-assets/tree/main/_files/too-big/office-chair
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `1.02m` height (`min.y = 0`), shaded dark charcoal fabric & matte dark metal base, decimated to ~2,796 triangles, and exported with Draco compression level 6.
+
+- **Open Laptop (`public/models/bedroom-laptop.glb`)**
+  - **Original Asset:** "Classic Laptop" (`classic_laptop`) by Arrangemonk (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/classic_laptop
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `0.36m` width (`min.y = 0`), decimated to ~1,895 triangles, textures downscaled to `<= 512px` JPEG, exported with Draco compression level 6, and paired in-scene with a calibrated Windows Desktop screen overlay.
+
+- **Wooden Dresser (`public/models/bedroom-dresser.glb`)**
+  - **Original Asset:** "Vintage Wooden Drawer 01" (`vintage_wooden_drawer_01`) by James Ray Cock (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/vintage_wooden_drawer_01
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `1.16m × 0.95m × 0.54m` (`min.y = 0`), decimated to ~2,394 triangles, textures downscaled to `<= 512px` JPEG, and exported with Draco compression level 6.
+
+- **Bedroom Bookshelf (`public/models/bedroom-bookshelf.glb`)**
+  - **Original Asset:** "Wooden Bookshelf Worn" (`wooden_bookshelf_worn`) by Ulan Cabanilla (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/wooden_bookshelf_worn
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `0.78m × 1.05m × 0.36m` (`min.y = 0`), decimated to ~2,200 triangles, textures downscaled to `<= 512px` JPEG, and exported with Draco compression level 6.
+
+- **Articulated Desk Lamp (`public/models/bedroom-lamp.glb`)**
+  - **Original Asset:** "Desk Lamp Arm 01" (`desk_lamp_arm_01`) by Kuutti Siitonen & Yann Kervran (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/desk_lamp_arm_01
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Removed under-desk clamp bolt, added weighted circular desk base (`min.y = 0`), oriented shade toward `+Z`, normalized to `0.44m` height, decimated to ~1,398 triangles, textures downscaled to `<= 256px` JPEG, and exported with Draco compression level 6.
+
+- **Potted Indoor Plants (`public/models/bedroom-plants.glb`)**
+  - **Original Asset:** "Potted Plant 02" (`potted_plant_02`) by Rico Cilliers (Poly Haven)
+  - **Source URL:** https://polyhaven.com/a/potted_plant_02
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Modifications:** Normalized in Blender 5.3.0 to `0.72m` height (`min.y = 0`), decimated to ~1,897 triangles, diffuse textures downscaled to `<= 256px` JPEG, and exported with Draco compression level 6.
+
 ## Original Bespoke Sculpts
 
 - **Carved Stone Komainu — A-gyō & Un-gyō (`public/models/komainu-agyo.glb`, `public/models/komainu-ungyo.glb`)**

@@ -1159,6 +1159,20 @@ export function createRamenAudio() {
     }
   }
 
+  function playIntroFootstep() {
+    if (disposed || !enabled || !ctx || ctx.state !== 'running') return
+    const targetBus = uiSfxGain || ambienceBusGain
+    if (!targetBus) return
+    const rate = 0.94 + Math.random() * 0.12
+    playBufferOneShot(
+      SFX_URLS.woodFootsteps,
+      0.22,
+      rate,
+      () => playProceduralClick(140, 70, 0.032, 0.07, targetBus),
+      targetBus
+    )
+  }
+
   function setChefStirring(stirring) {
     const next = Boolean(stirring)
     if (chefStirring === next) return
@@ -1392,6 +1406,7 @@ export function createRamenAudio() {
     setChefStirring,
     setSceneProgress,
     playCompanionSfx,
+    playIntroFootstep,
     toggleRadio,
     nextTrack,
     prevTrack,

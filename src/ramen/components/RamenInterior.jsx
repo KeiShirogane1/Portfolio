@@ -1852,6 +1852,8 @@ const RamenInterior = memo(function RamenInterior({
   }, [instancedSpecs, assets])
 
   useFrame((state, delta) => {
+    if (interiorRootRef.current && !interiorRootRef.current.visible) return
+
     const dt = Math.min(delta, 0.05)
     const elapsed = state.clock.elapsedTime
     for (let i = 0; i < LANTERNS.length; i += 1) {
@@ -2097,25 +2099,27 @@ const RamenInterior = memo(function RamenInterior({
       </group>
 
       {/* 3 Glossy Red-Cushioned Counter Stools (27 -> 3 draws) */}
-      <mesh
-        geometry={assets.stoolShadowsGeo}
-        material={assets.contactShadowStoolMat}
-        raycast={NO_RAYCAST}
-      />
-      <instancedMesh
-        ref={stoolFramesRef}
-        args={[assets.stoolFrameGeo, assets.metalMat, STALL_Z.length]}
-        frustumCulled={false}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={stoolCushionsRef}
-        args={[assets.cushionGeo, assets.cushionMat, STALL_Z.length]}
-        frustumCulled={false}
-        castShadow
-        receiveShadow
-      />
+      <group name="CounterStools">
+        <mesh
+          geometry={assets.stoolShadowsGeo}
+          material={assets.contactShadowStoolMat}
+          raycast={NO_RAYCAST}
+        />
+        <instancedMesh
+          ref={stoolFramesRef}
+          args={[assets.stoolFrameGeo, assets.metalMat, STALL_Z.length]}
+          frustumCulled={false}
+          castShadow
+          receiveShadow
+        />
+        <instancedMesh
+          ref={stoolCushionsRef}
+          args={[assets.cushionGeo, assets.cushionMat, STALL_Z.length]}
+          frustumCulled={false}
+          castShadow
+          receiveShadow
+        />
+      </group>
 
       {/* Pale Hinoki Countertop Slab + Bullnose (2 -> 1 draw) */}
       <mesh geometry={assets.hinokiCounterGeo} material={assets.hinokiMat} castShadow receiveShadow />

@@ -2685,6 +2685,246 @@ function buildSakeLabels(register, aniso) {
   })
 }
 
+function buildWindowsDesktop(register, aniso) {
+  const w = 512
+  const h = 320
+
+  const renderDesktop = (isEmissive) => {
+    const c = makeCanvas(w, h)
+    const ctx = c.getContext('2d')
+
+    // 1. Midnight-blue -> ocean-cyan Windows 11 bloom background (zero violet/lavender)
+    const bg = ctx.createLinearGradient(0, 0, w, h)
+    bg.addColorStop(0, '#081a38')
+    bg.addColorStop(0.52, '#0e3260')
+    bg.addColorStop(1, '#081a38')
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, w, h)
+
+    const bloomOuter = ctx.createRadialGradient(w * 0.56, h * 0.48, 18, w * 0.56, h * 0.48, 220)
+    bloomOuter.addColorStop(0, isEmissive ? 'rgba(56, 168, 216, 0.42)' : 'rgba(56, 168, 216, 0.48)')
+    bloomOuter.addColorStop(0.45, 'rgba(20, 70, 125, 0.35)')
+    bloomOuter.addColorStop(1, 'rgba(8, 26, 56, 0)')
+    ctx.fillStyle = bloomOuter
+    ctx.fillRect(0, 0, w, h)
+
+    // Layered flowing Windows 11 petal folds in cyan / cobalt
+    const drawFold = (cx, cy, rx, ry, rot, c0, c1) => {
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(rot)
+      const g = ctx.createRadialGradient(0, -ry * 0.15, 6, 0, 0, Math.max(rx, ry))
+      g.addColorStop(0, c0)
+      g.addColorStop(0.65, c1)
+      g.addColorStop(1, 'rgba(8, 26, 56, 0)')
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    drawFold(278, 165, 138, 76, -0.36, 'rgba(56, 168, 216, 0.65)', 'rgba(20, 70, 125, 0.24)')
+    drawFold(232, 138, 112, 62, 0.28, 'rgba(84, 194, 240, 0.58)', 'rgba(20, 70, 125, 0.18)')
+    drawFold(316, 134, 96, 54, 0.72, 'rgba(30, 116, 184, 0.62)', 'rgba(10, 40, 86, 0.15)')
+    drawFold(262, 196, 108, 48, -0.14, 'rgba(20, 70, 125, 0.75)', 'rgba(8, 26, 56, 0)')
+
+    // 2. Desktop Shortcut Icons (left column)
+    const icons = [
+      { label: 'Portfolio', accent: '#38a8d8', kind: 'folder' },
+      { label: 'Shirogane', accent: '#e8903c', kind: 'ramen' },
+      { label: 'Projects', accent: '#62c4eb', kind: 'code' },
+      { label: 'Terminal', accent: '#4cd4a8', kind: 'term' },
+    ]
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    icons.forEach((ic, idx) => {
+      const ix = 34
+      const iy = 22 + idx * 62
+      // Icon tile
+      ctx.fillStyle = 'rgba(10, 28, 58, 0.72)'
+      ctx.fillRect(ix - 13, iy, 26, 26)
+      ctx.strokeStyle = 'rgba(98, 196, 235, 0.35)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(ix - 13, iy, 26, 26)
+
+      if (ic.kind === 'folder') {
+        ctx.fillStyle = ic.accent
+        ctx.fillRect(ix - 9, iy + 6, 9, 4)
+        ctx.fillRect(ix - 9, iy + 9, 18, 12)
+      } else if (ic.kind === 'ramen') {
+        ctx.fillStyle = ic.accent
+        ctx.beginPath()
+        ctx.arc(ix, iy + 13, 7, 0, Math.PI, false)
+        ctx.fill()
+        ctx.fillStyle = '#ffe5b0'
+        ctx.fillRect(ix - 5, iy + 8, 10, 2)
+      } else if (ic.kind === 'code') {
+        ctx.strokeStyle = ic.accent
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(ix - 4, iy + 9)
+        ctx.lineTo(ix - 8, iy + 13)
+        ctx.lineTo(ix - 4, iy + 17)
+        ctx.moveTo(ix + 4, iy + 9)
+        ctx.lineTo(ix + 8, iy + 13)
+        ctx.lineTo(ix + 4, iy + 17)
+        ctx.stroke()
+      } else {
+        ctx.fillStyle = '#091526'
+        ctx.fillRect(ix - 9, iy + 6, 18, 14)
+        ctx.fillStyle = ic.accent
+        ctx.font = '700 9px monospace'
+        ctx.fillText('>_', ix, iy + 8)
+      }
+
+      ctx.fillStyle = 'rgba(4, 10, 22, 0.85)'
+      ctx.font = '600 9px "Segoe UI", system-ui, sans-serif'
+      ctx.fillText(ic.label, ix + 1, iy + 30)
+      ctx.fillStyle = '#e8f4ff'
+      ctx.fillText(ic.label, ix, iy + 29)
+    })
+
+    // 3. Soft Glowing Terminal Window
+    const wx = 136
+    const wy = 34
+    const ww = 330
+    const wh = 216
+
+    if (isEmissive) {
+      const termGlow = ctx.createRadialGradient(wx + ww * 0.5, wy + wh * 0.5, 20, wx + ww * 0.5, wy + wh * 0.5, 200)
+      termGlow.addColorStop(0, 'rgba(56, 168, 216, 0.28)')
+      termGlow.addColorStop(1, 'rgba(8, 26, 56, 0)')
+      ctx.fillStyle = termGlow
+      ctx.fillRect(wx - 24, wy - 24, ww + 48, wh + 48)
+    }
+
+    ctx.fillStyle = 'rgba(7, 19, 38, 0.90)'
+    ctx.fillRect(wx, wy, ww, wh)
+    ctx.strokeStyle = 'rgba(72, 184, 232, 0.48)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(wx, wy, ww, wh)
+
+    // Window titlebar
+    ctx.fillStyle = 'rgba(14, 38, 72, 0.94)'
+    ctx.fillRect(wx + 1, wy + 1, ww - 2, 24)
+    ctx.fillStyle = '#38a8d8'
+    ctx.fillRect(wx + 10, wy + 8, 10, 10)
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#cfe8ff'
+    ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'
+    ctx.fillText('Windows Terminal — shirogane@nook', wx + 26, wy + 13)
+
+    // Window controls
+    ctx.fillStyle = '#9ac6ea'
+    ctx.fillRect(wx + ww - 54, wy + 13, 8, 1.5)
+    ctx.strokeStyle = '#9ac6ea'
+    ctx.lineWidth = 1.2
+    ctx.strokeRect(wx + ww - 36, wy + 9, 8, 8)
+    ctx.beginPath()
+    ctx.moveTo(wx + ww - 18, wy + 9)
+    ctx.lineTo(wx + ww - 10, wy + 17)
+    ctx.moveTo(wx + ww - 10, wy + 9)
+    ctx.lineTo(wx + ww - 18, wy + 17)
+    ctx.stroke()
+
+    // Terminal text rows
+    const lines = [
+      { text: 'PS D:\\.PORTFOLIO\\portfolio> npm run dev', color: '#7dd4f8' },
+      { text: '  VITE v6.3.5  ready in 312 ms', color: '#5ee08a' },
+      { text: '  -> Local:   http://localhost:5173/', color: '#e6f3ff' },
+      { text: '  [scene]   shirogane-ramen · 8 glb · 0.69MB', color: '#9ec4e6' },
+      { text: '  [bedroom] rainy-night · laptop-key-light', color: '#9ec4e6' },
+      { text: '  [culler]  view-cone frustum active (0 UI)', color: '#38a8d8' },
+      { text: 'PS D:\\.PORTFOLIO\\portfolio> _', color: '#f3d18a' },
+    ]
+    ctx.font = '500 11px Consolas, "Cascadia Mono", monospace'
+    lines.forEach((ln, idx) => {
+      ctx.fillStyle = ln.color
+      ctx.fillText(ln.text, wx + 14, wy + 46 + idx * 23)
+    })
+
+    // 4. Centered Windows 11 Taskbar + 11:42 PM Clock
+    const tbY = h - 34
+    ctx.fillStyle = 'rgba(6, 15, 32, 0.92)'
+    ctx.fillRect(0, tbY, w, 34)
+    ctx.fillStyle = 'rgba(84, 188, 236, 0.28)'
+    ctx.fillRect(0, tbY, w, 1)
+
+    // Centered taskbar icons: Start, Search, Explorer, VS Code, Terminal
+    const centerX = w * 0.5
+    const iconY = tbY + 9
+
+    // Start (4-pane cyan logo)
+    const sx = centerX - 64
+    ctx.fillStyle = '#38a8d8'
+    ctx.fillRect(sx, iconY, 7, 7)
+    ctx.fillStyle = '#5ac2ec'
+    ctx.fillRect(sx + 8, iconY, 7, 7)
+    ctx.fillStyle = '#1d7ab8'
+    ctx.fillRect(sx, iconY + 8, 7, 7)
+    ctx.fillStyle = '#38a8d8'
+    ctx.fillRect(sx + 8, iconY + 8, 7, 7)
+
+    // Search icon
+    const qx = centerX - 30
+    ctx.strokeStyle = '#cfe8ff'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.arc(qx + 6, iconY + 6, 4.5, 0, Math.PI * 2)
+    ctx.moveTo(qx + 9.5, iconY + 9.5)
+    ctx.lineTo(qx + 13.5, iconY + 13.5)
+    ctx.stroke()
+
+    // Explorer folder
+    const ex = centerX - 2
+    ctx.fillStyle = '#e6b24c'
+    ctx.fillRect(ex, iconY + 3, 15, 11)
+    ctx.fillStyle = '#38a8d8'
+    ctx.fillRect(ex + 2, iconY + 1, 7, 3)
+
+    // VS Code icon
+    const vx = centerX + 28
+    ctx.strokeStyle = '#38a8d8'
+    ctx.lineWidth = 2.4
+    ctx.beginPath()
+    ctx.moveTo(vx + 2, iconY + 4)
+    ctx.lineTo(vx + 12, iconY + 12)
+    ctx.moveTo(vx + 2, iconY + 12)
+    ctx.lineTo(vx + 12, iconY + 4)
+    ctx.lineTo(vx + 12, iconY + 13)
+    ctx.stroke()
+
+    // Terminal icon
+    const tx = centerX + 56
+    ctx.fillStyle = '#122c4f'
+    ctx.fillRect(tx, iconY + 1, 16, 13)
+    ctx.strokeStyle = '#4cd4a8'
+    ctx.lineWidth = 1.2
+    ctx.strokeRect(tx, iconY + 1, 16, 13)
+    ctx.fillStyle = '#e8f4ff'
+    ctx.font = '700 8px monospace'
+    ctx.fillText('>_', tx + 3, iconY + 8)
+
+    // Right system tray: 11:42 PM
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#e6f3ff'
+    ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'
+    ctx.fillText('11:42 PM', w - 12, tbY + 17)
+
+    return c
+  }
+
+  const cMap = renderDesktop(false)
+  const cEmissive = renderDesktop(true)
+  return {
+    map: register(cMap, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso }),
+    emissiveMap: register(cEmissive, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso }),
+  }
+}
+
 function createTextureRegistry(maxAnisotropy = 4) {
   const clampedMaxAniso = Math.min(4, Math.max(1, Number(maxAnisotropy) || 1))
   const allTextures = []
@@ -2752,6 +2992,7 @@ export function createRamenTextures(maxAnisotropy = 4) {
   const ramenPosters = buildRamenPosters(register, medAniso)
   const komodaruCrest = buildKomodaruCrest(register, medAniso)
   const sakeLabels = buildSakeLabels(register, medAniso)
+  const windowsDesktop = buildWindowsDesktop(register, highAniso)
 
   return {
     cedarWood,
@@ -2788,6 +3029,7 @@ export function createRamenTextures(maxAnisotropy = 4) {
     ramenPosters,
     komodaruCrest,
     sakeLabels,
+    windowsDesktop,
     dispose,
   }
 }
@@ -2879,6 +3121,7 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
       out.ramenPosters = buildRamenPosters(register, medAniso)
       out.komodaruCrest = buildKomodaruCrest(register, medAniso)
       out.sakeLabels = buildSakeLabels(register, medAniso)
+      out.windowsDesktop = buildWindowsDesktop(register, highAniso)
     },
   )
 
@@ -2901,4 +3144,14 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
 
   out.dispose = dispose
   return out
+}
+
+export function disposeRamenTextures(textures) {
+  if (!textures) return
+  if (typeof textures.dispose === 'function') {
+    textures.dispose()
+    return
+  }
+  textures.windowsDesktop?.map?.dispose?.()
+  textures.windowsDesktop?.emissiveMap?.dispose?.()
 }
