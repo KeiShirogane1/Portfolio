@@ -170,6 +170,7 @@ export default memo(function RamenHUD({
   progressFillRef,
   menuPromptRef,
   menuOpen = false,
+  inspectTooltip = null,
   soundEnabled = true,
   radioState = null,
   volumes: volumesProp,
@@ -557,6 +558,29 @@ export default memo(function RamenHUD({
           >
             Reload Shop
           </button>
+        </div>
+      )}
+
+      {isShelfReady && !menuOpen && inspectTooltip?.title && (
+        <div
+          key={inspectTooltip.nonce || inspectTooltip.id}
+          className="ramenHUD__inspectToast"
+          role="status"
+          aria-live="polite"
+          data-inspect-toast="true"
+          data-inspect-id={inspectTooltip.id || ''}
+        >
+          <div className="ramenHUD__inspectHead">
+            {inspectTooltip.jp ? (
+              <span className="ramenHUD__inspectJp" lang="ja">
+                {inspectTooltip.jp}
+              </span>
+            ) : null}
+            <strong className="ramenHUD__inspectTitle">{inspectTooltip.title}</strong>
+          </div>
+          {inspectTooltip.subtitle ? (
+            <span className="ramenHUD__inspectSub">{inspectTooltip.subtitle}</span>
+          ) : null}
         </div>
       )}
 

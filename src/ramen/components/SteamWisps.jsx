@@ -36,6 +36,7 @@ function createWispSeeds() {
         spread: em.spread,
         layer: em.layer,
         isPot1: Boolean(em.isPot1),
+        bowlIndex: eIdx < 3 ? eIdx : -1,
         offset: frac,
         curlPhase: globalIdx * 1.37,
         rollSpeed: (globalIdx % 2 === 0 ? 1 : -1) * (0.32 + (globalIdx % 4) * 0.11),
@@ -60,7 +61,14 @@ function createWispSeeds() {
   return seeds
 }
 
-function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef, interiorActiveRef }) {
+function SteamWisps({
+  textures,
+  reducedMotion = false,
+  quality,
+  chefStirringRef,
+  steamBurstRef,
+  interiorActiveRef,
+}) {
   const meshRef = useRef(null)
   const simTimeRef = useRef(0)
   const stirBoostRef = useRef(0)
@@ -142,6 +150,26 @@ function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef,
     }
     const stirBoost = stirBoostRef.current
 
+    let burstBowlIdx = -1
+    let burstStrength = 0
+    const burst = steamBurstRef?.current
+    if (burst && !reducedMotion) {
+      const ageSec = (performance.now() - (burst.startedAt || 0)) / 1000
+      if (ageSec >= 0 && ageSec < 2.2) {
+        burstBowlIdx = burst.bowlIndex
+        const attack = Math.min(1, ageSec / 0.16)
+        const decay = Math.pow(Math.max(0, 1 - ageSec / 2.2), 1.35)
+        burstStrength = attack * decay * (burst.strength ?? 1.0)
+      } else {
+        steamBurstRef.current = null
+      }
+    }
+
+    const targetOpacity = 0.34 + burstStrength * 0.18
+    if (Math.abs(material.opacity - targetOpacity) > 0.002) {
+      material.opacity = targetOpacity
+    }
+
     const camPos = state.camera.position
     const camQuat = state.camera.quaternion
     const lastUpload = lastUploadRef.current
@@ -163,18 +191,24 @@ function SteamWisps({ textures, reducedMotion = false, quality, chefStirringRef,
     for (let i = 0; i < activeCount; i += 1) {
       const w = seeds[i]
       const boost = w.isPot1 ? stirBoost : 0
-      const life = (w.offset + t * w.speed * (1 + boost * 0.18)) % 1
+      const bowlBoost = w.bowlIndex === burstBowlIdx ? burstStrength : 0
+      const totalBoost = boost + bowlBoost
+      const life = (w.offset + t * w.speed * (1 + boost * 0.18 + bowlBoost * 0.65)) % 1
       const fadeEnvelope = Math.sin(life * Math.PI)
-      const stretchY = w.layer === 2 ? 1.38 : 1.08
-      const baseW = w.baseScale * (1 + boost * 0.16) * (0.62 + life * 0.95) * fadeEnvelope
+      const stretchY = w.layer === 2 ? 1.38 : 1.08 + bowlBoost * 0.25
+      const baseW =
+        w.baseScale *
+        (1 + boost * 0.16 + bowlBoost * 0.72) *
+        (0.62 + life * 0.95) *
+        fadeEnvelope
 
-      const spread = w.spread * (1 + boost * 0.35)
-      const curlX = Math.sin(life * 5.2 + w.curlPhase + boost * 1.2) * spread * (0.4 + life)
-      const curlZ = Math.cos(life * 4.4 + w.curlPhase * 0.8 + boost * 1.2) * spread * (0.4 + life)
+      const spread = w.spread * (1 + boost * 0.35 + bowlBoost * 0.5)
+      const curlX = Math.sin(life * 5.2 + w.curlPhase + totalBoost * 1.2) * spread * (0.4 + life)
+      const curlZ = Math.cos(life * 4.4 + w.curlPhase * 0.8 + totalBoost * 1.2) * spread * (0.4 + life)
 
       SCRATCH_OBJ.position.set(
         w.origin[0] + curlX,
-        w.origin[1] + life * w.rise * (1 + boost * 0.16),
+        w.origin[1] + life * w.rise * (1 + boost * 0.16 + bowlBoost * 0.58),
         w.origin[2] + curlZ
       )
       SCRATCH_OBJ.quaternion.copy(camQuat)

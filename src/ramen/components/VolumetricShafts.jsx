@@ -1,8 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const MAX_MOTES = 160
+const NO_RAYCAST = () => null
 
 const SHAFT_SPECS = [
   {
@@ -68,12 +70,23 @@ const SHAFT_SPECS = [
 ]
 
 const VERTEX_SHADER = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aIntensity;
+  attribute vec3 aCenter;
+  uniform vec3 uCamPos;
+
   varying vec2 vUv;
   varying vec3 vViewNormal;
   varying vec3 vViewDir;
+  varying vec3 vColor;
+  varying float vIntensity;
+  varying float vCamFade;
 
   void main() {
     vUv = uv;
+    vColor = aColor;
+    vIntensity = aIntensity;
+    vCamFade = smoothstep(0.45, 1.35, distance(aCenter, uCamPos));
     vViewNormal = normalize(normalMatrix * normal);
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     vViewDir = normalize(-mvPosition.xyz);
@@ -82,13 +95,12 @@ const VERTEX_SHADER = /* glsl */ `
 `
 
 const FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uIntensity;
-  uniform float uCamFade;
-
   varying vec2 vUv;
   varying vec3 vViewNormal;
   varying vec3 vViewDir;
+  varying vec3 vColor;
+  varying float vIntensity;
+  varying float vCamFade;
 
   void main() {
     float ndotv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
@@ -96,14 +108,13 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     float vFade = smoothstep(0.0, 0.36, vUv.y) * smoothstep(1.0, 0.86, vUv.y) * mix(0.32, 1.0, vUv.y);
 
-    float alpha = clamp(fresnel * vFade * uCamFade, 0.0, 1.0);
-    gl_FragColor = vec4(uColor * uIntensity, alpha);
+    float alpha = clamp(fresnel * vFade * vCamFade, 0.0, 1.0);
+    gl_FragColor = vec4(vColor * vIntensity, alpha);
   }
 `
 
 const SCRATCH_OBJ = new THREE.Object3D()
 const SCRATCH_COLOR = new THREE.Color()
-const SCRATCH_VEC = new THREE.Vector3()
 
 function createMoteSeeds() {
   const seeds = []
@@ -170,26 +181,70 @@ function VolumetricShafts({ textures, reducedMotion = false, quality, interiorAc
 
   const activeMotes = Math.min(MAX_MOTES, Math.max(0, quality?.moteCount ?? 48))
 
-  const shaftAssets = useMemo(() => {
-    return SHAFT_SPECS.map((spec) => {
-      const geo = new THREE.CylinderGeometry(spec.topR, spec.botR, spec.height, 18, 1, true)
-      geo.translate(0, -spec.height / 2, 0)
-      const mat = new THREE.ShaderMaterial({
-        uniforms: {
-          uColor: { value: new THREE.Color(spec.color) },
-          uIntensity: { value: spec.intensity },
-          uCamFade: { value: 1.0 },
-        },
-        vertexShader: VERTEX_SHADER,
-        fragmentShader: FRAGMENT_SHADER,
-        side: THREE.FrontSide,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-      })
-      return { spec, geo, mat }
+  const mergedShafts = useMemo(() => {
+    const mat4 = new THREE.Matrix4()
+    const quat = new THREE.Quaternion()
+    const euler = new THREE.Euler()
+    const posVec = new THREE.Vector3()
+    const scaleVec = new THREE.Vector3(1, 1, 1)
+    const color = new THREE.Color()
+    const geos = []
+
+    for (let i = 0; i < SHAFT_SPECS.length; i += 1) {
+      const spec = SHAFT_SPECS[i]
+      const g = new THREE.CylinderGeometry(spec.topR, spec.botR, spec.height, 18, 1, true)
+      g.translate(0, -spec.height / 2, 0)
+
+      posVec.set(spec.pos[0], spec.pos[1], spec.pos[2])
+      euler.set(spec.rot[0], spec.rot[1], spec.rot[2], 'XYZ')
+      quat.setFromEuler(euler)
+      mat4.compose(posVec, quat, scaleVec)
+      g.applyMatrix4(mat4)
+
+      color.set(spec.color)
+      const cx = spec.pos[0]
+      const cy = spec.pos[1] - spec.height * 0.45
+      const cz = spec.pos[2]
+
+      const count = g.attributes.position.count
+      const aColor = new Float32Array(count * 3)
+      const aIntensity = new Float32Array(count)
+      const aCenter = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const b3 = v * 3
+        aColor[b3] = color.r
+        aColor[b3 + 1] = color.g
+        aColor[b3 + 2] = color.b
+        aIntensity[v] = spec.intensity
+        aCenter[b3] = cx
+        aCenter[b3 + 1] = cy
+        aCenter[b3 + 2] = cz
+      }
+      g.setAttribute('aColor', new THREE.BufferAttribute(aColor, 3))
+      g.setAttribute('aIntensity', new THREE.BufferAttribute(aIntensity, 1))
+      g.setAttribute('aCenter', new THREE.BufferAttribute(aCenter, 3))
+      geos.push(g)
+    }
+
+    const geo = mergeGeometries(geos, false)
+    for (let i = 0; i < geos.length; i += 1) {
+      geos[i].dispose()
+    }
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uCamPos: { value: new THREE.Vector3(0, 1.45, 2.08) },
+      },
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      side: THREE.FrontSide,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
     })
+
+    return { geo, mat }
   }, [])
 
   const moteSeeds = useMemo(() => createMoteSeeds(), [])
@@ -210,12 +265,10 @@ function VolumetricShafts({ textures, reducedMotion = false, quality, interiorAc
 
   useEffect(() => {
     return () => {
-      for (const item of shaftAssets) {
-        item.geo.dispose()
-        item.mat.dispose()
-      }
+      mergedShafts.geo.dispose()
+      mergedShafts.mat.dispose()
     }
-  }, [shaftAssets])
+  }, [mergedShafts])
 
   useEffect(() => {
     return () => {
@@ -280,13 +333,8 @@ function VolumetricShafts({ textures, reducedMotion = false, quality, interiorAc
       return
     }
 
-    // Update volumetric shaft camera-proximity fade
-    for (let i = 0; i < shaftAssets.length; i += 1) {
-      const { spec, mat } = shaftAssets[i]
-      SCRATCH_VEC.set(spec.pos[0], spec.pos[1] - spec.height * 0.45, spec.pos[2])
-      const dist = SCRATCH_VEC.distanceTo(camPos)
-      mat.uniforms.uCamFade.value = THREE.MathUtils.smoothstep(dist, 0.45, 1.35)
-    }
+    // Update merged volumetric shaft camera position uniform (proximity fade evaluated per-cone in vertex shader)
+    mergedShafts.mat.uniforms.uCamPos.value.copy(camPos)
 
     // Update floating golden dust & hearth ember motes
     const mesh = motesRef.current
@@ -324,25 +372,20 @@ function VolumetricShafts({ textures, reducedMotion = false, quality, interiorAc
 
   return (
     <group ref={rootRef} name="VolumetricShafts">
-      {shaftAssets.map(({ spec, geo, mat }) => (
-        <mesh
-          key={spec.id}
-          name={`Shaft_${spec.id}`}
-          position={spec.pos}
-          rotation={spec.rot}
-          geometry={geo}
-          material={mat}
-          renderOrder={2}
-          raycast={() => null}
-        />
-      ))}
+      <mesh
+        name="VolumetricShaftsMerged"
+        geometry={mergedShafts.geo}
+        material={mergedShafts.mat}
+        renderOrder={2}
+        raycast={NO_RAYCAST}
+      />
 
       <instancedMesh
         ref={motesRef}
         name="GoldenEmberMotes"
         args={[moteGeo, moteMat, MAX_MOTES]}
         renderOrder={3}
-        raycast={() => null}
+        raycast={NO_RAYCAST}
         frustumCulled={false}
       />
     </group>

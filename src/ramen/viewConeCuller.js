@@ -69,9 +69,25 @@ const FIXED_ZONE_BOXES = {
     new THREE.Vector3(-2.68, 0.0, BEDROOM_BOUNDS.zMin),
     new THREE.Vector3(-2.48, BEDROOM_BOUNDS.ceilingY, 6.65)
   ),
-  Bedroom_PcTower: new THREE.Box3(
-    new THREE.Vector3(-2.20, 0.0, 3.65),
-    new THREE.Vector3(-1.48, 0.85, 4.35)
+  Bedroom_IntroFrontWall: new THREE.Box3(
+    new THREE.Vector3(BEDROOM_BOUNDS.xMin - 0.05, 0.0, 1.24),
+    new THREE.Vector3(BEDROOM_BOUNDS.xMax + 0.05, BEDROOM_BOUNDS.ceilingY, 1.38)
+  ),
+  Bedroom_IntroDoor: new THREE.Box3(
+    new THREE.Vector3(-1.68, 0.0, 1.26),
+    new THREE.Vector3(-0.64, 2.20, 1.42)
+  ),
+  Bedroom_IntroBookshelf: new THREE.Box3(
+    new THREE.Vector3(-0.42, 0.0, 1.28),
+    new THREE.Vector3(1.14, 1.92, 1.72)
+  ),
+  Bedroom_Window: new THREE.Box3(
+    new THREE.Vector3(-1.35, 0.95, 6.42),
+    new THREE.Vector3(1.35, 2.50, 6.72)
+  ),
+  Bedroom_CityBackdrop: new THREE.Box3(
+    new THREE.Vector3(-4.75, -1.20, 8.85),
+    new THREE.Vector3(4.75, 5.30, 9.05)
   ),
   Bedroom_Nightstand: new THREE.Box3(
     new THREE.Vector3(1.10, 0.0, 5.55),
@@ -87,17 +103,21 @@ const ZONE_SPECS = [
   { name: 'Bedroom_Desk', category: 'bedroom' },
   { name: 'Bedroom_Chair', category: 'bedroom' },
   { name: 'Bedroom_Laptop', category: 'bedroom' },
-  { name: 'Bedroom_PcTower', category: 'bedroom' },
   { name: 'Bedroom_Nightstand', category: 'bedroom' },
   { name: 'Bedroom_Dresser', category: 'bedroom' },
   { name: 'Bedroom_Bookshelf', category: 'bedroom' },
   { name: 'Bedroom_Lamp', category: 'bedroom' },
   { name: 'Bedroom_Plants', category: 'bedroom' },
+  { name: 'Bedroom_Window', category: 'bedroom' },
+  { name: 'Bedroom_CityBackdrop', category: 'bedroom' },
   { name: 'BedroomWindowRain', category: 'bedroom' },
   { name: 'Bedroom_BackWall', category: 'bedroom' },
   { name: 'Bedroom_LeftWall', category: 'bedroom' },
   { name: 'Bedroom_RightWall', category: 'bedroom' },
   { name: 'Bedroom_FloorCeiling', category: 'bedroom' },
+  { name: 'Bedroom_IntroFrontWall', category: 'bedroom' },
+  { name: 'Bedroom_IntroDoor', category: 'bedroom' },
+  { name: 'Bedroom_IntroBookshelf', category: 'bedroom' },
 
   // Exterior shelf, shrine & atmosphere zones
   { name: 'BookNook_ShelfFacade', category: 'exterior' },
@@ -327,6 +347,7 @@ export default memo(function ViewConeCuller({
       const z = zones[i]
 
       if (z.category === 'bedroom' && !isBedroomVisible) {
+        z.obj.visible = false
         culled += 1
         continue
       }

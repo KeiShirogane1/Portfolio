@@ -170,6 +170,9 @@ export default memo(function PortfolioFlipbook({
   menuPhase,
   isOpen = false,
   canInspectMenu = false,
+  requestedSpread = null,
+  requestedSection = null,
+  requestNonce = 0,
   overlayRef: externalOverlayRef,
   cardRef: externalCardRef,
   onClose,
@@ -191,6 +194,8 @@ export default memo(function PortfolioFlipbook({
   const touchStartRef = useRef(null)
   const suppressClickRef = useRef(false)
   const copyTimerRef = useRef(null)
+  const skillsHighlightTimerRef = useRef(null)
+  const skillsGridRef = useRef(null)
   const hasHydratedContribRef = useRef(false)
   const hasPreloadedImagesRef = useRef(false)
 
@@ -212,6 +217,7 @@ export default memo(function PortfolioFlipbook({
   const [spreadIndex, setSpreadIndex] = useState(0)
   const [flipState, setFlipState] = useState(null)
   const [copiedEmail, setCopiedEmail] = useState(false)
+  const [skillsHighlighted, setSkillsHighlighted] = useState(false)
   const [contribWindow, setContribWindow] = useState(() =>
     applyOverrides(CONTRIBUTION_WINDOWS[0])
   )
@@ -245,19 +251,61 @@ export default memo(function PortfolioFlipbook({
         window.clearTimeout(flipTimerRef.current)
         flipTimerRef.current = null
       }
+      if (skillsHighlightTimerRef.current) {
+        window.clearTimeout(skillsHighlightTimerRef.current)
+        skillsHighlightTimerRef.current = null
+      }
       spreadRef.current = 0
       flipRef.current = null
       setSpreadIndex(0)
       setFlipState(null)
       setCopiedEmail(false)
+      setSkillsHighlighted(false)
     }
   }, [isClosed])
+
+  // Apply Kifuda section spread jumps cleanly on lift/open without being clobbered by isClosed
+  useLayoutEffect(() => {
+    if (effectivePhase === 'closed') return
+    if (requestedSpread === null || requestedSpread === undefined) return
+    const next = Math.max(0, Math.min(SPREADS.length - 1, Number(requestedSpread) || 0))
+    if (flipTimerRef.current) {
+      window.clearTimeout(flipTimerRef.current)
+      flipTimerRef.current = null
+    }
+    spreadRef.current = next
+    flipRef.current = null
+    setSpreadIndex(next)
+    setFlipState(null)
+  }, [requestNonce, isInteractiveOpen, effectivePhase, requestedSpread])
+
+  // Focus/scroll Skills grid when opened via Skills Kifuda plaque
+  useEffect(() => {
+    if (!isInteractiveOpen) return undefined
+    if (requestedSection !== 'skills' || requestedSpread !== 1) return undefined
+
+    const skillsEl = skillsGridRef.current
+    if (skillsEl) {
+      skillsEl.scrollIntoView?.({ block: 'nearest', behavior: 'auto' })
+      skillsEl.focus?.({ preventScroll: true })
+    }
+    setSkillsHighlighted(true)
+    if (skillsHighlightTimerRef.current) {
+      window.clearTimeout(skillsHighlightTimerRef.current)
+    }
+    skillsHighlightTimerRef.current = window.setTimeout(() => {
+      skillsHighlightTimerRef.current = null
+      setSkillsHighlighted(false)
+    }, 1500)
+    return undefined
+  }, [isInteractiveOpen, requestedSection, requestedSpread, requestNonce])
 
   // Clean up timers on unmount
   useEffect(() => {
     return () => {
       if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current)
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+      if (skillsHighlightTimerRef.current) window.clearTimeout(skillsHighlightTimerRef.current)
     }
   }, [])
 
@@ -1045,7 +1093,14 @@ export default memo(function PortfolioFlipbook({
               </header>
 
               <div className="oshinagaki__pageScroll">
-                <div className="oshinagaki__skillsGrid">
+                <div
+                  ref={skillsGridRef}
+                  tabIndex={-1}
+                  data-section="skills"
+                  className={`oshinagaki__skillsGrid${
+                    skillsHighlighted ? ' is-highlighted' : ''
+                  }`}
+                >
                   {skillCategories.map((cat) => (
                     <section key={cat.key} className="oshinagaki__skillCourse">
                       <div className="oshinagaki__skillHead">

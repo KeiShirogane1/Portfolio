@@ -7,7 +7,7 @@ This portfolio's interactive 3D Ramen Book Nook scene uses a combination of open
 - **Ronin Shiba Inu (`public/models/shiba-ronin.glb`)**
   - **Base Mesh:** "Shiba" by `zixisun02` (Sketchfab / mirrored via `visionwx/3D-models`)
   - **License:** [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
-  - **Modifications:** Adapted in Blender with a custom Ronin *haori*, *kasa* straw hat, katana, and perched sparrow.
+  - **Modifications:** Adapted in Blender 5.3.0 with a custom Ronin *haori*, *kasa* straw hat, katana, and perched sparrow, and packed into 3 meshes (`Anim_Shiba_Bird`, `Shiba_Body_Merged`, `Shiba_Gear_Merged`) with Draco compression level 6.
 
 - **Ramen Chef (`public/models/ramen-chef.glb`)**
   - **Base Rig:** `Male_Adult_08` from the **Microsoft Rocketbox Avatar Library** (`microsoft/Microsoft-Rocketbox`)
@@ -67,13 +67,18 @@ This portfolio's interactive 3D Ramen Book Nook scene uses a combination of open
   - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
   - **Modifications:** Normalized in Blender 5.3.0 to `0.72m` height (`min.y = 0`), decimated to ~1,897 triangles, diffuse textures downscaled to `<= 256px` JPEG, and exported with Draco compression level 6.
 
+- **Ergonomic Wireless Mouse (`public/models/bedroom-mouse.glb`)**
+  - **Origin:** Custom ergonomic contoured wireless mouse sculpted in headless Blender 5.3.0 (`~0.105m × 0.034m × 0.061m`, `min.y = 0`, 684 triangles)
+  - **License:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+  - **Details:** Contoured palm arch with subtle thumb recess, beveled split L/R button seam, recessed knurled scroll wheel, side thumb buttons, matte charcoal finish (`roughness: 0.62`, `metalness: 0.08`), exported with Draco compression level 6 (`4.4 KB`).
+
 ## Original Bespoke Sculpts
 
 - **Carved Stone Komainu — A-gyō & Un-gyō (`public/models/komainu-agyo.glb`, `public/models/komainu-ungyo.glb`)**
   - Original bespoke sculpts authored in headless Blender 5.3.0.
 
 - **3D Relief Daruma (`public/models/daruma.glb`)**
-  - Original bespoke sculpt authored in headless Blender 5.3.0.
+  - Original bespoke sculpt authored in headless Blender 5.3.0, repacked into 3 meshes (`Daruma_Body_Merged`, `Daruma_PaintedEye_L`, `Daruma_PaintedEye_R`) with baked vertex colors and Draco compression level 6 (`74.6 KB`).
 
 ## Audio & Music Credits
 

@@ -788,6 +788,11 @@ function buildNorenTextures(register, aniso) {
 
   const cNormal = buildNormalFromHeight(cBump, 2.2, false)
 
+  const atlasW = 1280
+  const atlasH = 384
+  const atlasCanvas = makeCanvas(atlasW, atlasH)
+  const atlasCtx = atlasCanvas.getContext('2d')
+
   const panels = chars.map((ch, idx) => {
     const c = makeCanvas(w, h)
     const ctx = c.getContext('2d')
@@ -845,11 +850,14 @@ function buildNorenTextures(register, aniso) {
     ctx.fillText(ch, w / 2, h * 0.55)
     ctx.restore()
 
+    drawTileToAtlas(atlasCtx, c, idx, 0, w, h, 4)
+
     return register(c, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
   })
 
   return {
     norenPanels: panels,
+    norenAtlas: register(atlasCanvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso }),
     norenBump: null,
     norenNormal: register(cNormal, { colorSpace: THREE.NoColorSpace, repeat: false, aniso }),
     norenRoughness: register(cRough, { colorSpace: THREE.NoColorSpace, repeat: false, aniso }),
@@ -940,9 +948,143 @@ function buildChochin(register, aniso) {
   }
 }
 
+function drawTileToAtlas(aCtx, srcCanvas, col, row, slotW, slotH, pad) {
+  const sx = col * slotW
+  const sy = row * slotH
+  const ix = sx + pad
+  const iy = sy + pad
+  const innerW = slotW - pad * 2
+  const innerH = slotH - pad * 2
+  const sw = srcCanvas.width
+  const sh = srcCanvas.height
+
+  aCtx.drawImage(srcCanvas, 0, 0, sw, sh, ix, iy, innerW, innerH)
+  aCtx.drawImage(srcCanvas, 0, 0, sw, 1, ix, sy, innerW, pad)
+  aCtx.drawImage(srcCanvas, 0, sh - 1, sw, 1, ix, iy + innerH, innerW, pad)
+  aCtx.drawImage(srcCanvas, 0, 0, 1, sh, sx, iy, pad, innerH)
+  aCtx.drawImage(srcCanvas, sw - 1, 0, 1, sh, ix + innerW, iy, pad, innerH)
+  aCtx.drawImage(srcCanvas, 0, 0, 1, 1, sx, sy, pad, pad)
+  aCtx.drawImage(srcCanvas, sw - 1, 0, 1, 1, ix + innerW, sy, pad, pad)
+  aCtx.drawImage(srcCanvas, 0, sh - 1, 1, 1, sx, iy + innerH, pad, pad)
+  aCtx.drawImage(srcCanvas, sw - 1, sh - 1, 1, 1, ix + innerW, iy + innerH, pad, pad)
+}
+
+function computeAtlasUvRect(atlasW, atlasH, col, row, slotW, slotH, pad) {
+  const ix = col * slotW + pad
+  const iy = row * slotH + pad
+  const innerW = slotW - pad * 2
+  const innerH = slotH - pad * 2
+  const u0 = ix / atlasW
+  const u1 = (ix + innerW) / atlasW
+  const v0 = 1 - (iy + innerH) / atlasH
+  const v1 = 1 - iy / atlasH
+  return {
+    u0,
+    v0,
+    u1,
+    v1,
+    uOffset: u0,
+    vOffset: v0,
+    uScale: u1 - u0,
+    vScale: v1 - v0,
+  }
+}
+
+const BOOK_SPINE_ATLAS_W = 2048
+const BOOK_SPINE_ATLAS_H = 2048
+const BOOK_SPINE_COLS = 8
+const BOOK_SPINE_SLOT_W = 256
+const BOOK_SPINE_SLOT_H = 512
+const BOOK_SPINE_PAD = 4
+
+export function getBookSpineUvRect(spineIndex) {
+  const total = Math.max(1, LEFT_BOOKS.length + RIGHT_BOOKS.length)
+  const idx = ((Math.trunc(Number(spineIndex) || 0) % total) + total) % total
+  const col = idx % BOOK_SPINE_COLS
+  const row = Math.floor(idx / BOOK_SPINE_COLS)
+  return {
+    atlasIndex: 0,
+    slotIndex: idx,
+    col,
+    row,
+    ...computeAtlasUvRect(
+      BOOK_SPINE_ATLAS_W,
+      BOOK_SPINE_ATLAS_H,
+      col,
+      row,
+      BOOK_SPINE_SLOT_W,
+      BOOK_SPINE_SLOT_H,
+      BOOK_SPINE_PAD
+    ),
+  }
+}
+
+const POSTER_ATLAS_W = 1024
+const POSTER_ATLAS_H = 1024
+const POSTER_COLS = 2
+const POSTER_SLOT_W = 512
+const POSTER_SLOT_H = 512
+const POSTER_PAD = 4
+
+export function getPosterUvRect(index) {
+  const idx = ((Math.trunc(Number(index) || 0) % 3) + 3) % 3
+  const col = idx % POSTER_COLS
+  const row = Math.floor(idx / POSTER_COLS)
+  return {
+    index: idx,
+    col,
+    row,
+    ...computeAtlasUvRect(
+      POSTER_ATLAS_W,
+      POSTER_ATLAS_H,
+      col,
+      row,
+      POSTER_SLOT_W,
+      POSTER_SLOT_H,
+      POSTER_PAD
+    ),
+  }
+}
+
+const STALL_ATLAS_W = 1024
+const STALL_ATLAS_H = 256
+const STALL_SLOT_W = 256
+const STALL_SLOT_H = 256
+const STALL_PAD = 4
+
+export function getStallMarkerUvRect(index) {
+  const idx = ((Math.trunc(Number(index) || 0) % 3) + 3) % 3
+  return {
+    index: idx,
+    col: idx,
+    row: 0,
+    ...computeAtlasUvRect(STALL_ATLAS_W, STALL_ATLAS_H, idx, 0, STALL_SLOT_W, STALL_SLOT_H, STALL_PAD),
+  }
+}
+
+const KIFUDA_ATLAS_W = 1024
+const KIFUDA_ATLAS_H = 512
+const KIFUDA_SLOT_W = 200
+const KIFUDA_SLOT_H = 512
+const KIFUDA_PAD = 4
+
+export function getKifudaUvRect(index) {
+  const count = Math.max(1, KIFUDA_ITEMS.length)
+  const idx = ((Math.trunc(Number(index) || 0) % count) + count) % count
+  return {
+    index: idx,
+    col: idx,
+    row: 0,
+    ...computeAtlasUvRect(KIFUDA_ATLAS_W, KIFUDA_ATLAS_H, idx, 0, KIFUDA_SLOT_W, KIFUDA_SLOT_H, KIFUDA_PAD),
+  }
+}
+
 function buildStallMarkers(register, aniso) {
   const labels = ['3', '2', '1']
-  return labels.map((num, idx) => {
+  const atlasCanvas = makeCanvas(STALL_ATLAS_W, STALL_ATLAS_H)
+  const aCtx = atlasCanvas.getContext('2d')
+
+  const stallMarkers = labels.map((num, idx) => {
     const w = 256
     const h = 256
     const c = makeCanvas(w, h)
@@ -973,12 +1115,20 @@ function buildStallMarkers(register, aniso) {
     ctx.fillStyle = '#F3E7D2'
     ctx.fillText(num, w / 2, h / 2 + 3)
 
+    drawTileToAtlas(aCtx, c, idx, 0, STALL_SLOT_W, STALL_SLOT_H, STALL_PAD)
+
     return register(c, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
   })
+
+  const stallMarkersAtlas = register(atlasCanvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
+  return { stallMarkers, stallMarkersAtlas }
 }
 
 function buildKifuda(register, aniso) {
-  return KIFUDA_ITEMS.map((item, idx) => {
+  const atlasCanvas = makeCanvas(KIFUDA_ATLAS_W, KIFUDA_ATLAS_H)
+  const aCtx = atlasCanvas.getContext('2d')
+
+  const kifuda = KIFUDA_ITEMS.map((item, idx) => {
     const w = 192
     const h = 512
     const c = makeCanvas(w, h)
@@ -1006,21 +1156,43 @@ function buildKifuda(register, aniso) {
     ctx.arc(w / 2, 34, 8, 0, Math.PI * 2)
     ctx.fill()
 
-    const chars = [...item.kanji]
+    const jpText = item.jp || item.kanji
+    const chars = [...jpText]
+    const charStep = chars.length >= 5 ? 50 : 60
+    const startY = chars.length >= 5 ? 88 : 98
     ctx.fillStyle = '#1E1612'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '700 44px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif'
+    ctx.font = `700 ${chars.length >= 5 ? 38 : 42}px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`
     chars.forEach((ch, ci) => {
-      ctx.fillText(ch, w / 2, 102 + ci * 56)
+      ctx.fillText(ch, w / 2, startY + ci * charStep)
     })
 
-    ctx.fillStyle = '#A82A1E'
-    ctx.font = '700 24px "JetBrains Mono", monospace'
-    ctx.fillText(item.price, w / 2, h - 52)
+    // Divider + crisp section label
+    ctx.strokeStyle = 'rgba(115, 56, 34, 0.55)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(26, h - 102)
+    ctx.lineTo(w - 26, h - 102)
+    ctx.stroke()
+
+    const labelText = (item.label || item.romaji || '').toUpperCase()
+    let fontSize = 24
+    ctx.font = `800 ${fontSize}px "Space Grotesk", "Inter", system-ui, sans-serif`
+    while (fontSize > 14 && ctx.measureText(labelText).width > w - 34) {
+      fontSize -= 1
+      ctx.font = `800 ${fontSize}px "Space Grotesk", "Inter", system-ui, sans-serif`
+    }
+    ctx.fillStyle = '#9E2419'
+    ctx.fillText(labelText, w / 2, h - 60)
+
+    drawTileToAtlas(aCtx, c, idx, 0, KIFUDA_SLOT_W, KIFUDA_SLOT_H, KIFUDA_PAD)
 
     return register(c, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
   })
+
+  const kifudaAtlas = register(atlasCanvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
+  return { kifuda, kifudaAtlas }
 }
 
 function makeBookGrainOverlay(w, h) {
@@ -1035,15 +1207,12 @@ function makeBookGrainOverlay(w, h) {
 }
 
 function createBookSpinesBuilder(register, aniso) {
-  const ATLAS_SIZE = 1024
-  const COLS = 4
-  const ROWS = 2
-  const SLOTS_PER_ATLAS = COLS * ROWS
-  const SLOT_W = ATLAS_SIZE / COLS // 256
-  const SLOT_H = ATLAS_SIZE / ROWS // 512
-  const PAD = 4
-  const INNER_W = SLOT_W - PAD * 2 // 248
-  const INNER_H = SLOT_H - PAD * 2 // 504
+  const ATLAS_W = BOOK_SPINE_ATLAS_W
+  const ATLAS_H = BOOK_SPINE_ATLAS_H
+  const COLS = BOOK_SPINE_COLS
+  const SLOT_W = BOOK_SPINE_SLOT_W // 256
+  const SLOT_H = BOOK_SPINE_SLOT_H // 512
+  const PAD = BOOK_SPINE_PAD
 
   const w = 512
   const h = 1024
@@ -1052,8 +1221,7 @@ function createBookSpinesBuilder(register, aniso) {
   const books = [...LEFT_BOOKS, ...RIGHT_BOOKS]
   const randCloth = createPrng(9317)
 
-  const atlasCount = Math.max(1, Math.ceil(books.length / SLOTS_PER_ATLAS))
-  const atlasCanvases = Array.from({ length: atlasCount }, () => makeCanvas(ATLAS_SIZE, ATLAS_SIZE))
+  const atlasCanvases = [makeCanvas(ATLAS_W, ATLAS_H)]
   const atlasContexts = atlasCanvases.map((canvas) => canvas.getContext('2d'))
   const spineScratch = makeCanvas(w, h)
   const ctx = spineScratch.getContext('2d')
@@ -1252,40 +1420,10 @@ function createBookSpinesBuilder(register, aniso) {
     ctx.fillText(book.publisher, w / 2, 923, w - 240)
     ctx.restore()
 
-    const atlasIndex = Math.floor(idx / SLOTS_PER_ATLAS)
-    const slotIndex = idx % SLOTS_PER_ATLAS
-    const col = slotIndex % COLS
-    const row = Math.floor(slotIndex / COLS)
-    const sx = col * SLOT_W
-    const sy = row * SLOT_H
-    const ix = sx + PAD
-    const iy = sy + PAD
-    const aCtx = atlasContexts[atlasIndex]
-
-    // Composite inner spine art (512x1024 -> 248x504) + 4px clamped border extrusion
-    aCtx.drawImage(spineScratch, 0, 0, w, h, ix, iy, INNER_W, INNER_H)
-    aCtx.drawImage(spineScratch, 0, 0, w, 1, ix, sy, INNER_W, PAD)
-    aCtx.drawImage(spineScratch, 0, h - 1, w, 1, ix, iy + INNER_H, INNER_W, PAD)
-    aCtx.drawImage(spineScratch, 0, 0, 1, h, sx, iy, PAD, INNER_H)
-    aCtx.drawImage(spineScratch, w - 1, 0, 1, h, ix + INNER_W, iy, PAD, INNER_H)
-    aCtx.drawImage(spineScratch, 0, 0, 1, 1, sx, sy, PAD, PAD)
-    aCtx.drawImage(spineScratch, w - 1, 0, 1, 1, ix + INNER_W, sy, PAD, PAD)
-    aCtx.drawImage(spineScratch, 0, h - 1, 1, 1, sx, iy + INNER_H, PAD, PAD)
-    aCtx.drawImage(spineScratch, w - 1, h - 1, 1, 1, ix + INNER_W, iy + INNER_H, PAD, PAD)
-
-    // CanvasTexture.flipY = true: row 0 (y in [0, 512]) -> v in [0.5, 1.0], row 1 -> v in [0.0, 0.5]
-    const yBottom = sy + SLOT_H - PAD
-    const yTop = sy + PAD
-    bookSpineAtlasLayout[idx] = {
-      atlasIndex,
-      slotIndex,
-      col,
-      row,
-      uOffset: ix / ATLAS_SIZE,
-      vOffset: 1 - yBottom / ATLAS_SIZE,
-      uScale: INNER_W / ATLAS_SIZE,
-      vScale: (yBottom - yTop) / ATLAS_SIZE,
-    }
+    const uvRect = getBookSpineUvRect(idx)
+    const aCtx = atlasContexts[uvRect.atlasIndex]
+    drawTileToAtlas(aCtx, spineScratch, uvRect.col, uvRect.row, SLOT_W, SLOT_H, PAD)
+    bookSpineAtlasLayout[idx] = uvRect
   }
 
   const finalize = () => {
@@ -2459,7 +2597,10 @@ function buildRamenPosters(register, aniso) {
     },
   ]
 
-  return specs.map((p) => {
+  const atlasCanvas = makeCanvas(POSTER_ATLAS_W, POSTER_ATLAS_H)
+  const aCtx = atlasCanvas.getContext('2d')
+
+  const ramenPosters = specs.map((p, idx) => {
     const w = 384
     const h = 512
     const c = makeCanvas(w, h)
@@ -2585,8 +2726,15 @@ function buildRamenPosters(register, aniso) {
     ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif'
     ctx.fillText(p.foot, w / 2, 438)
 
+    const col = idx % POSTER_COLS
+    const row = Math.floor(idx / POSTER_COLS)
+    drawTileToAtlas(aCtx, c, col, row, POSTER_SLOT_W, POSTER_SLOT_H, POSTER_PAD)
+
     return register(c, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
   })
+
+  const ramenPostersAtlas = register(atlasCanvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso })
+  return { ramenPosters, ramenPostersAtlas }
 }
 
 function buildKomodaruCrest(register, aniso) {
@@ -2691,7 +2839,7 @@ function buildWindowsDesktop(register, aniso) {
 
   const renderDesktop = (isEmissive) => {
     const c = makeCanvas(w, h)
-    const ctx = c.getContext('2d')
+    const ctx = getCpuContext(c)
     ctx.scale(2, 2)
     const lw = 512
     const lh = 320
@@ -2829,20 +2977,24 @@ function buildWindowsDesktop(register, aniso) {
     ctx.lineTo(wx + ww - 18, wy + 17)
     ctx.stroke()
 
+    const promptPrefix = 'PS D:\\.PORTFOLIO\\portfolio> '
     const lines = [
       { text: 'PS D:\\.PORTFOLIO\\portfolio> npm run dev', color: '#7dd4f8' },
       { text: '  VITE v6.4.6  ready in 312 ms', color: '#5ee08a' },
       { text: '  -> Local:   http://localhost:5173/', color: '#e6f3ff' },
-      { text: '  [scene]   shirogane-ramen · 16 glb · 1.2MB', color: '#9ec4e6' },
+      { text: '  [scene]   shirogane-ramen · 17 glb · 1.2MB', color: '#9ec4e6' },
       { text: '  [bedroom] rainy-night · laptop-key-light', color: '#9ec4e6' },
       { text: '  [culler]  view-cone frustum active (60fps)', color: '#38a8d8' },
-      { text: 'PS D:\\.PORTFOLIO\\portfolio> _', color: '#f3d18a' },
+      { text: promptPrefix, color: '#f3d18a' },
     ]
     ctx.font = '500 11px Consolas, "Cascadia Mono", monospace'
     lines.forEach((ln, idx) => {
       ctx.fillStyle = ln.color
       ctx.fillText(ln.text, wx + 14, wy + 46 + idx * 23)
     })
+
+    const cursorX = wx + 14 + ctx.measureText(promptPrefix).width
+    const cursorY = wy + 46 + (lines.length - 1) * 23
 
     // 4. Centered Windows 11 Taskbar + 11:42 PM Clock
     const tbY = lh - 34
@@ -2906,14 +3058,46 @@ function buildWindowsDesktop(register, aniso) {
     ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'
     ctx.fillText('11:42 PM', lw - 12, tbY + 17)
 
-    return c
+    // Snapshot clean patch under cursor in physical canvas pixels
+    const patchW = 28
+    const patchH = 36
+    const patchX = Math.max(0, Math.min(w - patchW, Math.floor((cursorX - 2) * 2)))
+    const patchY = Math.max(0, Math.min(h - patchH, Math.floor((cursorY - 8) * 2)))
+    const cleanPatch = ctx.getImageData(patchX, patchY, patchW, patchH)
+
+    return { canvas: c, ctx, cursorX, cursorY, patchX, patchY, cleanPatch }
   }
 
-  const cMap = renderDesktop(false)
-  const cEmissive = renderDesktop(true)
+  const mapEntry = renderDesktop(false)
+  const emissiveEntry = renderDesktop(true)
+  const mapTex = register(mapEntry.canvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false })
+  const emissiveTex = register(emissiveEntry.canvas, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false })
+  let lastVisible = false
+
+  const setCursorVisible = (visible) => {
+    const next = Boolean(visible)
+    if (next === lastVisible) return
+    lastVisible = next
+    const entries = [mapEntry, emissiveEntry]
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i]
+      entry.ctx.putImageData(entry.cleanPatch, entry.patchX, entry.patchY)
+      if (next) {
+        entry.ctx.fillStyle = '#f3d18a'
+        entry.ctx.font = '500 11px Consolas, "Cascadia Mono", monospace'
+        entry.ctx.textAlign = 'left'
+        entry.ctx.textBaseline = 'middle'
+        entry.ctx.fillText('_', entry.cursorX, entry.cursorY)
+      }
+    }
+    mapTex.needsUpdate = true
+    emissiveTex.needsUpdate = true
+  }
+
   return {
-    map: register(cMap, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
-    emissiveMap: register(cEmissive, { colorSpace: THREE.SRGBColorSpace, repeat: false, aniso, flipY: false }),
+    map: mapTex,
+    emissiveMap: emissiveTex,
+    setCursorVisible,
   }
 }
 
@@ -3211,10 +3395,10 @@ export function createRamenTextures(maxAnisotropy = 4) {
   const stainlessSteel = buildStainlessSteel(register, medAniso)
   const ceramicGlaze = buildCeramicGlaze(register, medAniso)
   const signLightbox = buildSignLightbox(register, highAniso)
-  const { norenPanels, norenBump, norenNormal, norenRoughness } = buildNorenTextures(register, medAniso)
+  const { norenPanels, norenAtlas, norenBump, norenNormal, norenRoughness } = buildNorenTextures(register, medAniso)
   const chochin = buildChochin(register, medAniso)
-  const stallMarkers = buildStallMarkers(register, medAniso)
-  const kifuda = buildKifuda(register, medAniso)
+  const { stallMarkers, stallMarkersAtlas } = buildStallMarkers(register, medAniso)
+  const { kifuda, kifudaAtlas } = buildKifuda(register, medAniso)
   const { bookSpineAtlases, bookSpineAtlasLayout, clothBump, clothNormal, clothRoughness } = buildBookSpines(register, highAniso)
   const pageEdges = buildPageEdges(register, medAniso)
   const washiMenu = buildWashiMenu(register, highAniso)
@@ -3227,7 +3411,7 @@ export function createRamenTextures(maxAnisotropy = 4) {
   const komainuGranite = buildKomainuGranite(register, highAniso)
   const komainuPedestal = buildKomainuPedestal(register, highAniso)
   const kakejikuScroll = buildKakejikuScroll(register, highAniso)
-  const ramenPosters = buildRamenPosters(register, medAniso)
+  const { ramenPosters, ramenPostersAtlas } = buildRamenPosters(register, medAniso)
   const komodaruCrest = buildKomodaruCrest(register, medAniso)
   const sakeLabels = buildSakeLabels(register, medAniso)
   const windowsDesktop = buildWindowsDesktop(register, highAniso)
@@ -3245,14 +3429,20 @@ export function createRamenTextures(maxAnisotropy = 4) {
     ceramicGlaze,
     signLightbox,
     norenPanels,
+    norenAtlas,
     norenBump,
     norenNormal,
     norenRoughness,
     chochin,
     stallMarkers,
+    stallMarkersAtlas,
+    getStallMarkerUvRect,
     kifuda,
+    kifudaAtlas,
+    getKifudaUvRect,
     bookSpineAtlases,
     bookSpineAtlasLayout,
+    getBookSpineUvRect,
     clothBump,
     clothNormal,
     clothRoughness,
@@ -3268,6 +3458,8 @@ export function createRamenTextures(maxAnisotropy = 4) {
     komainuPedestal,
     kakejikuScroll,
     ramenPosters,
+    ramenPostersAtlas,
+    getPosterUvRect,
     komodaruCrest,
     sakeLabels,
     windowsDesktop,
@@ -3309,14 +3501,21 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
     () => {
       const noren = buildNorenTextures(register, medAniso)
       out.norenPanels = noren.norenPanels
+      out.norenAtlas = noren.norenAtlas
       out.norenBump = noren.norenBump
       out.norenNormal = noren.norenNormal
       out.norenRoughness = noren.norenRoughness
     },
     () => {
       out.chochin = buildChochin(register, medAniso)
-      out.stallMarkers = buildStallMarkers(register, medAniso)
-      out.kifuda = buildKifuda(register, medAniso)
+      const markers = buildStallMarkers(register, medAniso)
+      out.stallMarkers = markers.stallMarkers
+      out.stallMarkersAtlas = markers.stallMarkersAtlas
+      out.getStallMarkerUvRect = getStallMarkerUvRect
+      const kif = buildKifuda(register, medAniso)
+      out.kifuda = kif.kifuda
+      out.kifudaAtlas = kif.kifudaAtlas
+      out.getKifudaUvRect = getKifudaUvRect
     },
     () => {
       bookBuilder.buildClothMaps()
@@ -3338,6 +3537,7 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
       const spines = bookBuilder.finalize()
       out.bookSpineAtlases = spines.bookSpineAtlases
       out.bookSpineAtlasLayout = spines.bookSpineAtlasLayout
+      out.getBookSpineUvRect = getBookSpineUvRect
       out.clothBump = spines.clothBump
       out.clothNormal = spines.clothNormal
       out.clothRoughness = spines.clothRoughness
@@ -3362,7 +3562,10 @@ export async function createRamenTexturesAsync(maxAnisotropy = 4, { onProgress, 
     },
     () => {
       out.kakejikuScroll = buildKakejikuScroll(register, highAniso)
-      out.ramenPosters = buildRamenPosters(register, medAniso)
+      const posters = buildRamenPosters(register, medAniso)
+      out.ramenPosters = posters.ramenPosters
+      out.ramenPostersAtlas = posters.ramenPostersAtlas
+      out.getPosterUvRect = getPosterUvRect
       out.komodaruCrest = buildKomodaruCrest(register, medAniso)
       out.sakeLabels = buildSakeLabels(register, medAniso)
       out.windowsDesktop = buildWindowsDesktop(register, highAniso)

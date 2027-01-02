@@ -58,6 +58,8 @@ const MERGE_SCALE = new THREE.Vector3(1, 1, 1)
 function mergeTransformedGeometries(entries, disposeSourceGeos = false) {
   const prepared = []
   const allIndexed = entries.every((e) => e.geo.index !== null)
+  const useColor = entries.some((e) => Boolean(e.color) || Boolean(e.geo.attributes.color))
+  const vColor = new THREE.Color()
 
   let commonAttrs = null
   for (let i = 0; i < entries.length; i += 1) {
@@ -72,12 +74,15 @@ function mergeTransformedGeometries(entries, disposeSourceGeos = false) {
   }
 
   for (let i = 0; i < entries.length; i += 1) {
-    const { geo, pos, rot, scale } = entries[i]
+    const { geo, pos, rot, scale, matrix, color } = entries[i]
     const g = allIndexed ? geo.clone() : geo.toNonIndexed()
     for (const k of Object.keys(g.attributes)) {
+      if (k === 'color' && useColor) continue
       if (!commonAttrs.has(k)) g.deleteAttribute(k)
     }
-    if (pos || rot || scale) {
+    if (matrix) {
+      g.applyMatrix4(matrix)
+    } else if (pos || rot || scale) {
       MERGE_POS.set(pos ? pos[0] : 0, pos ? pos[1] : 0, pos ? pos[2] : 0)
       if (rot) {
         MERGE_EULER.set(rot[0], rot[1], rot[2], 'XYZ')
@@ -88,6 +93,18 @@ function mergeTransformedGeometries(entries, disposeSourceGeos = false) {
       MERGE_SCALE.set(scale ? scale[0] : 1, scale ? scale[1] : 1, scale ? scale[2] : 1)
       MERGE_MAT4.compose(MERGE_POS, MERGE_QUAT, MERGE_SCALE)
       g.applyMatrix4(MERGE_MAT4)
+    }
+    if (useColor && (color || !g.attributes.color)) {
+      vColor.set(color || '#ffffff')
+      const count = g.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const b3 = v * 3
+        colors[b3] = vColor.r
+        colors[b3 + 1] = vColor.g
+        colors[b3 + 2] = vColor.b
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     }
     prepared.push(g)
   }
@@ -165,13 +182,19 @@ function applyBoneDelta(node, dx, dy, dz, blend) {
   }
 }
 
+const PRIMARY_CHEF_SHADOW_MESHES = new Set([
+  'Chef_Body',
+  'Chef_Apron',
+  'Chef_Apron_Merged',
+])
+
 function cloneAndCaptureChefRig(sourceScene) {
   const cloned = SkeletonUtils.clone(sourceScene)
   const animNodes = {}
 
   cloned.traverse((obj) => {
     if (obj.isMesh) {
-      obj.castShadow = true
+      obj.castShadow = PRIMARY_CHEF_SHADOW_MESHES.has(obj.name)
       obj.receiveShadow = true
     }
     if (obj.name && ANIM_PIVOT_NAMES.has(obj.name)) {
@@ -290,36 +313,12 @@ function createCucumberCapTexture() {
   return tex
 }
 
-function SantokuKnifeMesh({
-  bladeGeo,
-  bolsterGeo,
-  handleGeo,
-  bladeMat,
-  brassMat,
-  handleMat,
-  castHandleShadow = true,
-}) {
-  return (
-    <group>
-      <mesh geometry={handleGeo} material={handleMat} position={[0, 0.002, -0.055]} castShadow={castHandleShadow} />
-      <mesh geometry={bolsterGeo} material={brassMat} position={[0, 0.002, -0.002]} />
-      <mesh geometry={bladeGeo} material={bladeMat} position={[0, -0.008, 0.082]} castShadow />
-    </group>
-  )
+function SantokuKnifeMesh({ knifeGeo, knifeMat }) {
+  return <mesh geometry={knifeGeo} material={knifeMat} />
 }
 
-function LadleMesh({ shaftGeo, bowlGeo, steelMat }) {
-  return (
-    <group>
-      <mesh geometry={shaftGeo} material={steelMat} position={[0, 0.015, 0]} castShadow />
-      <mesh
-        geometry={bowlGeo}
-        material={steelMat}
-        position={[0, -0.121, 0]}
-        rotation={[0.55, 0, 0]}
-      />
-    </group>
-  )
+function LadleMesh({ ladleGeo, steelMat }) {
+  return <mesh geometry={ladleGeo} material={steelMat} />
 }
 
 function RamenChefRig({
@@ -826,11 +825,7 @@ function RamenChefRig({
             <group ref={rightHandRef}>
               {/* Active Broth Ladle (visible when stirring Pot 1) */}
               <group ref={handLadleRef} position={[0, -0.02, 0.04]} rotation={[0.28, 0, 0]}>
-                <LadleMesh
-                  shaftGeo={assets.ladleShaftGeo}
-                  bowlGeo={assets.ladleBowlGeo}
-                  steelMat={assets.steelMat}
-                />
+                <LadleMesh ladleGeo={assets.ladleGeo} steelMat={assets.steelMat} />
               </group>
 
               {/* Active Santoku Chef's Knife (chopping meat at back OR cucumber at front) */}
@@ -841,12 +836,8 @@ function RamenChefRig({
                 visible={false}
               >
                 <SantokuKnifeMesh
-                  bladeGeo={assets.santokuBladeGeo}
-                  bolsterGeo={assets.bolsterGeo}
-                  handleGeo={assets.knifeHandleGeo}
-                  bladeMat={assets.bladeMat}
-                  brassMat={assets.brassMat}
-                  handleMat={assets.knifeHandleMat}
+                  knifeGeo={assets.santokuKnifeGeo}
+                  knifeMat={assets.santokuKnifeMat}
                 />
               </group>
             </group>
@@ -887,22 +878,31 @@ const RamenChef = memo(function RamenChef({
       metalness: 0.9,
       side: THREE.DoubleSide,
     })
-    const bladeMat = new THREE.MeshStandardMaterial({
-      color: '#F2F7FC',
+    const santokuKnifeMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
       map: steelMap,
       normalMap: steelNormal,
       normalScale: STEEL_NORMAL_SCALE,
       roughnessMap: steelRoughness,
-      roughness: 0.18,
-      metalness: 0.92,
+      roughness: 0.34,
+      metalness: 0.65,
     })
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: '#C99A4B',
-      roughness: 0.3,
-      metalness: 0.85,
+    const magStripWoodMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.59,
     })
-    const knifeHandleMat = new THREE.MeshStandardMaterial({ color: '#241812', roughness: 0.56 })
-    const walnutMat = new THREE.MeshStandardMaterial({ color: '#3B2316', roughness: 0.62 })
+    const magStripSteelMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      map: steelMap,
+      normalMap: steelNormal,
+      normalScale: STEEL_NORMAL_SCALE,
+      roughnessMap: steelRoughness,
+      roughness: 0.24,
+      metalness: 0.90,
+    })
     const hinokiBoardMat = new THREE.MeshStandardMaterial({
       map: textures?.hinokiWood?.map || null,
       normalMap: textures?.hinokiWood?.normalMap || null,
@@ -911,22 +911,40 @@ const RamenChef = memo(function RamenChef({
       roughness: textures?.hinokiWood?.roughnessMap ? 0.74 : 0.42,
       color: '#E6CA9F',
     })
-    const chashuOuterMat = new THREE.MeshStandardMaterial({ color: '#5E2A13', roughness: 0.52 })
+    const prepProduceOuterMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.44,
+    })
     const chashuCapMat = new THREE.MeshStandardMaterial({ map: chashuCapTex, roughness: 0.54 })
-    const cucumberSkinMat = new THREE.MeshStandardMaterial({ color: '#2E8B32', roughness: 0.34 })
     const cucumberCapMat = new THREE.MeshStandardMaterial({ map: cucumberCapTex, roughness: 0.3 })
-    const twineMat = new THREE.MeshStandardMaterial({ color: '#E6DAC4', roughness: 0.86 })
-    const scallionMat = new THREE.MeshStandardMaterial({ color: '#589E3C', roughness: 0.52 })
+    const prepAccentsMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.68,
+    })
 
-    const ladleShaftGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.27, 8)
-    const ladleBowlGeo = new THREE.SphereGeometry(
-      0.032,
-      14,
-      10,
-      0,
-      Math.PI * 2,
-      Math.PI * 0.45,
-      Math.PI * 0.55
+    const ladleGeo = mergeTransformedGeometries(
+      [
+        {
+          geo: new THREE.CylinderGeometry(0.0045, 0.0045, 0.27, 8),
+          pos: [0, 0.015, 0],
+        },
+        {
+          geo: new THREE.SphereGeometry(
+            0.032,
+            14,
+            10,
+            0,
+            Math.PI * 2,
+            Math.PI * 0.45,
+            Math.PI * 0.55
+          ),
+          pos: [0, -0.121, 0],
+          rot: [0.55, 0, 0],
+        },
+      ],
+      true
     )
 
     const bladeShape = new THREE.Shape()
@@ -943,59 +961,72 @@ const RamenChef = memo(function RamenChef({
     santokuBladeGeo.center()
     santokuBladeGeo.rotateY(Math.PI / 2)
 
-    const bolsterGeo = new THREE.BoxGeometry(0.012, 0.02, 0.012)
-    const knifeHandleGeo = new THREE.BoxGeometry(0.015, 0.022, 0.105)
-
-    // Merge 14 chopped scallion rings into 1 BufferGeometry
-    const baseScallionGeo = new THREE.TorusGeometry(0.0042, 0.0015, 6, 10)
-    const mergedScallionsGeo = mergeTransformedGeometries(
-      SCALLION_BITS.map(([sx, sy, sz, rotY, tilt]) => ({
-        geo: baseScallionGeo,
-        pos: [sx, sy, sz],
-        rot: [Math.PI / 2 + tilt, rotY, tilt * 0.6],
-      })),
+    const santokuKnifeGeo = mergeTransformedGeometries(
+      [
+        { geo: new THREE.BoxGeometry(0.015, 0.022, 0.105), pos: [0, 0.002, -0.055], color: '#241812' },
+        { geo: new THREE.BoxGeometry(0.012, 0.02, 0.012), pos: [0, 0.002, -0.002], color: '#C99A4B' },
+        { geo: santokuBladeGeo, pos: [0, -0.008, 0.082], color: '#F2F7FC' },
+      ],
       true
     )
 
-    // Merge cutting-board feet + top per station (3 meshes -> 1 per board)
+    // Merge 14 chopped scallion rings + 3 chashu twine rings into 1 vertex-colored BufferGeometry
+    const baseScallionGeo = new THREE.TorusGeometry(0.0042, 0.0015, 6, 10)
+    const baseTwineGeo = new THREE.TorusGeometry(0.0266, 0.0018, 6, 20)
+    const prepAccentsGeo = mergeTransformedGeometries(
+      [
+        ...SCALLION_BITS.map(([sx, sy, sz, rotY, tilt]) => ({
+          geo: baseScallionGeo,
+          pos: [
+            PREP_STATION.scallionsPos[0] + sx,
+            PREP_STATION.scallionsPos[1] + sy,
+            PREP_STATION.scallionsPos[2] + sz,
+          ],
+          rot: [Math.PI / 2 + tilt, rotY, tilt * 0.6],
+          color: '#589E3C',
+        })),
+        ...[-0.036, 0, 0.036].map((tz) => ({
+          geo: baseTwineGeo,
+          pos: [
+            PREP_STATION.chashuPos[0],
+            PREP_STATION.chashuPos[1] + 0.026,
+            PREP_STATION.chashuPos[2] + tz,
+          ],
+          color: '#E6DAC4',
+        })),
+      ],
+      true
+    )
+
+    // Merge BOTH cutting boards (6 meshes -> 1)
     const backFootGeo = new THREE.BoxGeometry(0.2, 0.004, 0.024)
     const backTopGeo = new THREE.BoxGeometry(
       PREP_STATION.backBoardSize[0],
       0.024,
       PREP_STATION.backBoardSize[2]
     )
-    const backBoardGeo = mergeTransformedGeometries(
-      [
-        { geo: backFootGeo, pos: [0, 0.002, -0.135] },
-        { geo: backFootGeo, pos: [0, 0.002, 0.135] },
-        { geo: backTopGeo, pos: [0, 0.016, 0] },
-      ],
-      true
-    )
-
     const frontFootGeo = new THREE.BoxGeometry(0.2, 0.004, 0.022)
     const frontTopGeo = new THREE.BoxGeometry(
       PREP_STATION.frontBoardSize[0],
       0.02,
       PREP_STATION.frontBoardSize[2]
     )
-    const frontBoardGeo = mergeTransformedGeometries(
+    const cuttingBoardsGeo = mergeTransformedGeometries(
       [
-        { geo: frontFootGeo, pos: [0, 0.002, -0.125] },
-        { geo: frontFootGeo, pos: [0, 0.002, 0.125] },
-        { geo: frontTopGeo, pos: [0, 0.014, 0] },
+        { geo: backFootGeo, pos: [PREP_STATION.backBoardPos[0], PREP_STATION.backBoardPos[1] + 0.002, PREP_STATION.backBoardPos[2] - 0.135] },
+        { geo: backFootGeo, pos: [PREP_STATION.backBoardPos[0], PREP_STATION.backBoardPos[1] + 0.002, PREP_STATION.backBoardPos[2] + 0.135] },
+        { geo: backTopGeo, pos: [PREP_STATION.backBoardPos[0], PREP_STATION.backBoardPos[1] + 0.016, PREP_STATION.backBoardPos[2]] },
+        { geo: frontFootGeo, pos: [PREP_STATION.frontBoardPos[0], PREP_STATION.frontBoardPos[1] + 0.002, PREP_STATION.frontBoardPos[2] - 0.125] },
+        { geo: frontFootGeo, pos: [PREP_STATION.frontBoardPos[0], PREP_STATION.frontBoardPos[1] + 0.002, PREP_STATION.frontBoardPos[2] + 0.125] },
+        { geo: frontTopGeo, pos: [PREP_STATION.frontBoardPos[0], PREP_STATION.frontBoardPos[1] + 0.014, PREP_STATION.frontBoardPos[2]] },
       ],
       true
     )
 
-    // Merge 3 chashu butcher twine rings into 1 geometry
-    const baseTwineGeo = new THREE.TorusGeometry(0.0266, 0.0018, 6, 20)
-    const chashuTwineGeo = mergeTransformedGeometries(
-      [-0.036, 0, 0.036].map((tz) => ({ geo: baseTwineGeo, pos: [0, 0.026, tz] })),
-      true
-    )
-
-    // Merge 4 chashu slices outer + caps into 2 geometries (world-relative inside ChashuSlicedRounds)
+    // Merge Chashu pork log + 4 chashu slices outer & caps into 2 geometries
+    const chashuLogPos = PREP_STATION.chashuPos
+    const baseChashuLogGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.11, 20)
+    const baseChashuLogCapGeo = new THREE.CircleGeometry(0.0255, 20)
     const baseChashuSliceGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.007, 18)
     const baseChashuSliceCapGeo = new THREE.CircleGeometry(0.0245, 18)
     const sliceMat4 = new THREE.Matrix4()
@@ -1004,6 +1035,35 @@ const RamenChef = memo(function RamenChef({
     const capQuat = new THREE.Quaternion()
     const chashuOuterParts = []
     const chashuCapParts = []
+
+    const logOuter = baseChashuLogGeo.clone()
+    logOuter.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(chashuLogPos[0], chashuLogPos[1] + 0.026, chashuLogPos[2]),
+        sliceQuat.setFromEuler(MERGE_EULER.set(Math.PI / 2, 0, 0, 'XYZ')),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    chashuOuterParts.push(logOuter)
+
+    const logCapBack = baseChashuLogCapGeo.clone()
+    logCapBack.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(chashuLogPos[0], chashuLogPos[1] + 0.026, chashuLogPos[2] - 0.0555),
+        sliceQuat.setFromEuler(MERGE_EULER.set(0, Math.PI, 0, 'XYZ')),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    const logCapFront = baseChashuLogCapGeo.clone()
+    logCapFront.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(chashuLogPos[0], chashuLogPos[1] + 0.026, chashuLogPos[2] + 0.0555),
+        sliceQuat.identity(),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    chashuCapParts.push(logCapBack, logCapFront)
+
     for (let i = 0; i < CHASHU_SLICES.length; i += 1) {
       const s = CHASHU_SLICES[i]
       sliceQuat.setFromEuler(MERGE_EULER.set(0.38, s.ry, 0, 'XYZ'))
@@ -1022,14 +1082,49 @@ const RamenChef = memo(function RamenChef({
     const chashuSlicesCapsGeo = mergeGeometries(chashuCapParts, false)
     chashuOuterParts.forEach((g) => g.dispose())
     chashuCapParts.forEach((g) => g.dispose())
+    baseChashuLogGeo.dispose()
+    baseChashuLogCapGeo.dispose()
     baseChashuSliceGeo.dispose()
     baseChashuSliceCapGeo.dispose()
 
-    // Merge 5 cucumber slices outer + caps into 2 geometries
+    // Merge whole Japanese cucumber + 5 cucumber slices outer & caps into 2 geometries
+    const cucPos = PREP_STATION.cucumberPos
+    const baseCucumberBodyGeo = new THREE.CylinderGeometry(0.0172, 0.0185, 0.136, 16)
+    const baseCucumberTipGeo = new THREE.SphereGeometry(0.0172, 12, 10)
+    const baseCucumberEndCapGeo = new THREE.CircleGeometry(0.017, 16)
     const baseCucumberSliceGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.005, 16)
     const baseCucumberSliceCapGeo = new THREE.CircleGeometry(0.0176, 16)
     const cucumberOuterParts = []
     const cucumberCapParts = []
+
+    const cucBody = baseCucumberBodyGeo.clone()
+    cucBody.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(cucPos[0], cucPos[1] + 0.018, cucPos[2]),
+        sliceQuat.setFromEuler(MERGE_EULER.set(Math.PI / 2, 0, 0.08, 'XYZ')),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    const cucTip = baseCucumberTipGeo.clone()
+    cucTip.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(cucPos[0] + 0.0054, cucPos[1] + 0.018, cucPos[2] + 0.068),
+        sliceQuat.setFromEuler(MERGE_EULER.set(0, 0.08, 0, 'XYZ')),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    cucumberOuterParts.push(cucBody, cucTip)
+
+    const cucCap = baseCucumberEndCapGeo.clone()
+    cucCap.applyMatrix4(
+      sliceMat4.compose(
+        MERGE_POS.set(cucPos[0] - 0.0054, cucPos[1] + 0.018, cucPos[2] - 0.0685),
+        sliceQuat.setFromEuler(MERGE_EULER.set(0, Math.PI + 0.08, 0, 'XYZ')),
+        MERGE_SCALE.set(1, 1, 1)
+      )
+    )
+    cucumberCapParts.push(cucCap)
+
     for (let i = 0; i < CUCUMBER_SLICES.length; i += 1) {
       const s = CUCUMBER_SLICES[i]
       sliceQuat.setFromEuler(MERGE_EULER.set(0.24, s.ry, 0, 'XYZ'))
@@ -1048,13 +1143,32 @@ const RamenChef = memo(function RamenChef({
     const cucumberSlicesCapsGeo = mergeGeometries(cucumberCapParts, false)
     cucumberOuterParts.forEach((g) => g.dispose())
     cucumberCapParts.forEach((g) => g.dispose())
+    baseCucumberBodyGeo.dispose()
+    baseCucumberTipGeo.dispose()
+    baseCucumberEndCapGeo.dispose()
     baseCucumberSliceGeo.dispose()
     baseCucumberSliceCapGeo.dispose()
 
-    // Merge 2 steel bars on magnetic wall knife strip
+    // Merge Chashu outer + Cucumber outer + PrepAccents + MagneticKnifeStrip wood into 1 matte draw
+    const prepStaticMatteGeo = mergeTransformedGeometries(
+      [
+        { geo: chashuSlicesOuterGeo, color: '#5E2A13' },
+        { geo: cucumberSlicesOuterGeo, color: '#2E8B32' },
+        { geo: prepAccentsGeo },
+        { geo: new THREE.BoxGeometry(0.016, 0.056, 0.34), pos: [1.204, 1.18, -3.28], color: '#3B2316' },
+        { geo: new THREE.BoxGeometry(0.012, 0.092, 0.016), pos: [1.204 - 0.015, 1.18 - 0.048, -3.28 + 0.07], color: '#241812' },
+        { geo: new THREE.BoxGeometry(0.011, 0.082, 0.014), pos: [1.204 - 0.015, 1.18 - 0.037, -3.28 - 0.07], color: '#241812' },
+      ],
+      true
+    )
     const baseMagBarGeo = new THREE.BoxGeometry(0.004, 0.008, 0.32)
-    const magneticBarsGeo = mergeTransformedGeometries(
-      [0.014, -0.014].map((by) => ({ geo: baseMagBarGeo, pos: [-0.01, by, 0] })),
+    const magStripSteelGeo = mergeTransformedGeometries(
+      [
+        { geo: baseMagBarGeo, pos: [-0.01, 0.014, 0], color: '#C2CAD4' },
+        { geo: baseMagBarGeo, pos: [-0.01, -0.014, 0], color: '#C2CAD4' },
+        { geo: new THREE.BoxGeometry(0.0022, 0.115, 0.042), pos: [-0.015, 0.048, 0.07], color: '#F2F7FC' },
+        { geo: new THREE.BoxGeometry(0.002, 0.098, 0.024), pos: [-0.015, 0.047, -0.07], color: '#F2F7FC' },
+      ],
       true
     )
 
@@ -1063,60 +1177,38 @@ const RamenChef = memo(function RamenChef({
       cucumberCapTex,
       materials: [
         steelMat,
-        bladeMat,
-        brassMat,
-        knifeHandleMat,
-        walnutMat,
+        santokuKnifeMat,
+        magStripWoodMat,
+        magStripSteelMat,
         hinokiBoardMat,
-        chashuOuterMat,
+        prepProduceOuterMat,
         chashuCapMat,
-        cucumberSkinMat,
         cucumberCapMat,
-        twineMat,
-        scallionMat,
+        prepAccentsMat,
       ],
       geometries: [
-        ladleShaftGeo,
-        ladleBowlGeo,
-        santokuBladeGeo,
-        bolsterGeo,
-        knifeHandleGeo,
-        mergedScallionsGeo,
-        backBoardGeo,
-        frontBoardGeo,
-        chashuTwineGeo,
-        chashuSlicesOuterGeo,
+        ladleGeo,
+        santokuKnifeGeo,
+        cuttingBoardsGeo,
+        prepStaticMatteGeo,
         chashuSlicesCapsGeo,
-        cucumberSlicesOuterGeo,
         cucumberSlicesCapsGeo,
-        magneticBarsGeo,
+        magStripSteelGeo,
       ],
       steelMat,
-      bladeMat,
-      brassMat,
-      knifeHandleMat,
-      walnutMat,
+      santokuKnifeMat,
+      magStripSteelMat,
       hinokiBoardMat,
-      chashuOuterMat,
+      prepProduceOuterMat,
       chashuCapMat,
-      cucumberSkinMat,
       cucumberCapMat,
-      twineMat,
-      scallionMat,
-      ladleShaftGeo,
-      ladleBowlGeo,
-      santokuBladeGeo,
-      bolsterGeo,
-      knifeHandleGeo,
-      mergedScallionsGeo,
-      backBoardGeo,
-      frontBoardGeo,
-      chashuTwineGeo,
-      chashuSlicesOuterGeo,
+      ladleGeo,
+      santokuKnifeGeo,
+      cuttingBoardsGeo,
+      prepStaticMatteGeo,
       chashuSlicesCapsGeo,
-      cucumberSlicesOuterGeo,
       cucumberSlicesCapsGeo,
-      magneticBarsGeo,
+      magStripSteelGeo,
     }
   }, [textures])
 
@@ -1161,54 +1253,30 @@ const RamenChef = memo(function RamenChef({
           visible={false}
         >
           <group position={[0, -0.015, 0]}>
-            <LadleMesh
-              shaftGeo={assets.ladleShaftGeo}
-              bowlGeo={assets.ladleBowlGeo}
-              steelMat={assets.steelMat}
-            />
+            <LadleMesh ladleGeo={assets.ladleGeo} steelMat={assets.steelMat} />
           </group>
         </group>
 
+        {/* Merged Hinoki Cutting Boards (Back + Front, 2 -> 1 draw) */}
+        <mesh
+          name="PrepCuttingBoards"
+          geometry={assets.cuttingBoardsGeo}
+          material={assets.hinokiBoardMat}
+          receiveShadow
+        />
+
+        {/* Merged Chashu + Cucumber Outer Bodies + Scallions/Twine + Knife Strip Wood (3 -> 1 draw) */}
+        <mesh
+          name="PrepProduceOuter"
+          geometry={assets.prepStaticMatteGeo}
+          material={assets.prepProduceOuterMat}
+        />
+
         {/* === BACK PREP STATION: MEAT (CHASHU) at z = -3.32 === */}
         <group name="BackMeatPrepStation">
-          <mesh
-            name="BackMeatCuttingBoard"
-            position={PREP_STATION.backBoardPos}
-            geometry={assets.backBoardGeo}
-            material={assets.hinokiBoardMat}
-            castShadow
-            receiveShadow
-          />
+          <mesh geometry={assets.chashuSlicesCapsGeo} material={assets.chashuCapMat} />
 
-          {/* Rolled Braised Chashu Pork Log at BACK board */}
-          <group position={PREP_STATION.chashuPos} name="ChashuPorkLog">
-            <mesh position={[0, 0.026, 0]} rotation={[Math.PI / 2, 0, 0]} material={assets.chashuOuterMat} castShadow>
-              <cylinderGeometry args={[0.026, 0.026, 0.11, 20]} />
-            </mesh>
-            <mesh position={[0, 0.026, -0.0555]} rotation={[0, Math.PI, 0]} material={assets.chashuCapMat}>
-              <circleGeometry args={[0.0255, 20]} />
-            </mesh>
-            <mesh position={[0, 0.026, 0.0555]} material={assets.chashuCapMat}>
-              <circleGeometry args={[0.0255, 20]} />
-            </mesh>
-            <mesh geometry={assets.chashuTwineGeo} material={assets.twineMat} />
-          </group>
-
-          {/* 4 Sliced Chashu Rounds fanned neatly on BACK board (merged, castShadow pruned) */}
-          <group name="ChashuSlicedRounds">
-            <mesh geometry={assets.chashuSlicesOuterGeo} material={assets.chashuOuterMat} />
-            <mesh geometry={assets.chashuSlicesCapsGeo} material={assets.chashuCapMat} />
-          </group>
-
-          {/* Chopped Green Scallions (Negi) cluster on BACK board (14 -> 1 merged draw) */}
-          <mesh
-            name="ChoppedScallions"
-            position={PREP_STATION.scallionsPos}
-            geometry={assets.mergedScallionsGeo}
-            material={assets.scallionMat}
-          />
-
-          {/* Resting Back Meat Santoku Knife (handle/bolster castShadow pruned) */}
+          {/* Resting Back Meat Santoku Knife (merged 3 -> 1 draw) */}
           <group
             ref={backRestKnifeRef}
             position={[PREP_STATION.knifeRestPos[0], 0.876, PREP_STATION.knifeRestPos[2]]}
@@ -1217,13 +1285,8 @@ const RamenChef = memo(function RamenChef({
           >
             <group position={[0, 0, 0.055]}>
               <SantokuKnifeMesh
-                bladeGeo={assets.santokuBladeGeo}
-                bolsterGeo={assets.bolsterGeo}
-                handleGeo={assets.knifeHandleGeo}
-                bladeMat={assets.bladeMat}
-                brassMat={assets.brassMat}
-                handleMat={assets.knifeHandleMat}
-                castHandleShadow={false}
+                knifeGeo={assets.santokuKnifeGeo}
+                knifeMat={assets.santokuKnifeMat}
               />
             </group>
           </group>
@@ -1231,35 +1294,9 @@ const RamenChef = memo(function RamenChef({
 
         {/* === FRONT PREP STATION: FRESH JAPANESE CUCUMBER (NO CARROTS) at z = -1.94 === */}
         <group name="FrontCucumberPrepStation">
-          <mesh
-            name="FrontCucumberCuttingBoard"
-            position={PREP_STATION.frontBoardPos}
-            geometry={assets.frontBoardGeo}
-            material={assets.hinokiBoardMat}
-            castShadow
-            receiveShadow
-          />
+          <mesh geometry={assets.cucumberSlicesCapsGeo} material={assets.cucumberCapMat} />
 
-          {/* Fresh Emerald Japanese Cucumber (Kyuri) at FRONT board in clear guest view */}
-          <group position={PREP_STATION.cucumberPos} name="JapaneseCucumberPrep">
-            <mesh position={[0, 0.018, 0]} rotation={[Math.PI / 2, 0, 0.08]} material={assets.cucumberSkinMat} castShadow>
-              <cylinderGeometry args={[0.0172, 0.0185, 0.136, 16]} />
-            </mesh>
-            <mesh position={[0.0054, 0.018, 0.068]} rotation={[0, 0.08, 0]} material={assets.cucumberSkinMat}>
-              <sphereGeometry args={[0.0172, 12, 10]} />
-            </mesh>
-            <mesh position={[-0.0054, 0.018, -0.0685]} rotation={[0, Math.PI + 0.08, 0]} material={assets.cucumberCapMat}>
-              <circleGeometry args={[0.017, 16]} />
-            </mesh>
-          </group>
-
-          {/* 5 Crisp Seed-Star Sliced Cucumber Coins at FRONT board (merged, castShadow pruned) */}
-          <group name="CucumberSlicedCoins">
-            <mesh geometry={assets.cucumberSlicesOuterGeo} material={assets.cucumberSkinMat} />
-            <mesh geometry={assets.cucumberSlicesCapsGeo} material={assets.cucumberCapMat} />
-          </group>
-
-          {/* Resting Front Vegetable Santoku Knife (handle/bolster castShadow pruned) */}
+          {/* Resting Front Vegetable Santoku Knife (merged 3 -> 1 draw) */}
           <group
             ref={frontRestKnifeRef}
             position={[PREP_STATION.frontKnifeRestPos[0], 0.872, PREP_STATION.frontKnifeRestPos[2]]}
@@ -1268,44 +1305,16 @@ const RamenChef = memo(function RamenChef({
           >
             <group position={[0, 0, 0.055]}>
               <SantokuKnifeMesh
-                bladeGeo={assets.santokuBladeGeo}
-                bolsterGeo={assets.bolsterGeo}
-                handleGeo={assets.knifeHandleGeo}
-                bladeMat={assets.bladeMat}
-                brassMat={assets.brassMat}
-                handleMat={assets.knifeHandleMat}
-                castHandleShadow={false}
+                knifeGeo={assets.santokuKnifeGeo}
+                knifeMat={assets.santokuKnifeMat}
               />
             </group>
           </group>
         </group>
 
-        {/* Magnetic Wall Knife Strip ([1.204, 1.18, -3.28]) flush on subway tile wall */}
+        {/* Magnetic Wall Knife Strip Steel Bars & Spare Blades */}
         <group position={[1.204, 1.18, -3.28]} name="MagneticKnifeStrip">
-          <mesh material={assets.walnutMat} castShadow>
-            <boxGeometry args={[0.016, 0.056, 0.34]} />
-          </mesh>
-          <mesh geometry={assets.magneticBarsGeo} material={assets.steelMat} />
-
-          {/* Spare Nakiri blade */}
-          <group position={[-0.015, 0, 0.07]}>
-            <mesh position={[0, -0.048, 0]} material={assets.knifeHandleMat} castShadow>
-              <boxGeometry args={[0.012, 0.092, 0.016]} />
-            </mesh>
-            <mesh position={[0, 0.048, 0]} material={assets.bladeMat} castShadow>
-              <boxGeometry args={[0.0022, 0.115, 0.042]} />
-            </mesh>
-          </group>
-
-          {/* Spare Petty utility blade */}
-          <group position={[-0.015, 0.005, -0.07]}>
-            <mesh position={[0, -0.042, 0]} material={assets.knifeHandleMat} castShadow>
-              <boxGeometry args={[0.011, 0.082, 0.014]} />
-            </mesh>
-            <mesh position={[0, 0.042, 0]} material={assets.bladeMat} castShadow>
-              <boxGeometry args={[0.002, 0.098, 0.024]} />
-            </mesh>
-          </group>
+          <mesh geometry={assets.magStripSteelGeo} material={assets.magStripSteelMat} />
         </group>
       </group>
     </>

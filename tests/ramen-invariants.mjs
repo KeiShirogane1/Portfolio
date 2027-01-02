@@ -41,6 +41,7 @@ const BEDROOM_GLBS = [
   'bedroom-bookshelf.glb',
   'bedroom-lamp.glb',
   'bedroom-plants.glb',
+  'bedroom-mouse.glb',
 ]
 
 const MAX_GLB_BYTES = 500 * 1024
@@ -121,7 +122,7 @@ async function runStaticChecks() {
   }
   logPass(`audit-3d-project.mjs passed (0 HIGH, 0 MEDIUM, 0 LOW)`)
 
-  // 1b. 16 GLB count + per-file <= 500KB + total <= 2.0MB
+  // 1b. 17 GLB count + per-file <= 500KB + total <= 2.0MB
   const modelsDir = path.join(PROJECT_ROOT, 'public', 'models')
   if (!fs.existsSync(modelsDir)) {
     fail(`Missing models directory: ${modelsDir}`)
@@ -137,8 +138,8 @@ async function runStaticChecks() {
       fail(`Missing required GLB in public/models/: ${file}`)
     }
   }
-  if (foundGlbs.length !== 16) {
-    fail(`Expected exactly 16 GLBs in public/models/, found ${foundGlbs.length}: ${foundGlbs.join(', ')}`)
+  if (foundGlbs.length !== 17) {
+    fail(`Expected exactly 17 GLBs in public/models/, found ${foundGlbs.length}: ${foundGlbs.join(', ')}`)
   }
 
   let totalBytes = 0
@@ -156,10 +157,10 @@ async function runStaticChecks() {
     fail(`Total GLB size exceeds 2.0 MB budget (${(totalBytes / (1024 * 1024)).toFixed(2)} MB)`)
   }
   logPass(
-    `All 16 GLBs present, each <= 500 KB, total ${(totalBytes / (1024 * 1024)).toFixed(2)} MB <= 2.00 MB`
+    `All 17 GLBs present, each <= 500 KB, total ${(totalBytes / (1024 * 1024)).toFixed(2)} MB <= 2.00 MB`
   )
 
-  // 1c. CREDITS.md credits all 8 bedroom-*.glb files
+  // 1c. CREDITS.md credits all 9 bedroom-*.glb files
   const creditsPath = path.join(PROJECT_ROOT, 'CREDITS.md')
   if (!fs.existsSync(creditsPath)) {
     fail(`Missing CREDITS.md`)
@@ -170,7 +171,21 @@ async function runStaticChecks() {
       fail(`CREDITS.md is missing attribution for ${file}`)
     }
   }
-  logPass(`CREDITS.md attributes all 8 bedroom-*.glb assets`)
+  logPass(`CREDITS.md attributes all 9 bedroom-*.glb assets`)
+
+  // 1c2. Verify Bedroom_PcTower & pcTowerPos are completely removed from bedroom source files
+  const pcTowerCheckTargets = [
+    path.join(PROJECT_ROOT, 'src', 'ramen', 'constants.js'),
+    path.join(PROJECT_ROOT, 'src', 'ramen', 'viewConeCuller.js'),
+    path.join(PROJECT_ROOT, 'src', 'ramen', 'components', 'DarkRainyBedroom.jsx'),
+  ]
+  for (const filePath of pcTowerCheckTargets) {
+    const content = fs.readFileSync(filePath, 'utf8')
+    if (/\bBedroom_PcTower\b/.test(content) || /\bpcTowerPos\b/.test(content)) {
+      fail(`Forbidden PC tower reference found in ${path.relative(PROJECT_ROOT, filePath)}`)
+    }
+  }
+  logPass('Bedroom_PcTower & pcTowerPos absent from constants.js, viewConeCuller.js, and DarkRainyBedroom.jsx')
 
   // 1d. Zero backdrop-filter in ramen.css & oshinagaki.css
   const cssTargets = [
@@ -515,6 +530,38 @@ class CdpPage {
     })
   }
 
+  async drag(x0, y0, x1, y1, steps = 8) {
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: x0,
+      y: y0,
+    })
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: x0,
+      y: y0,
+      button: 'left',
+      clickCount: 1,
+    })
+    for (let i = 1; i <= steps; i += 1) {
+      const f = i / steps
+      await this.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: x0 + (x1 - x0) * f,
+        y: y0 + (y1 - y0) * f,
+        buttons: 1,
+      })
+      await sleep(16)
+    }
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: x1,
+      y: y1,
+      button: 'left',
+      clickCount: 1,
+    })
+  }
+
   async holdKey(key, code, keyCode, durationMs) {
     await this.send('Input.dispatchKeyEvent', {
       type: 'keyDown',
@@ -790,6 +837,10 @@ async function runDesktopSuite(browser, baseUrl) {
     if (introSeatedPerf.activeLights > 6) {
       fail(`Exceeded <=6 active lights during intro_seated: ${JSON.stringify(introSeatedPerf)}`)
     }
+    const pcTowerAtIntro = await page.eval(() => window.__RAMEN_SCENE_PROBE__?.hasObject('Bedroom_PcTower') ?? null)
+    if (pcTowerAtIntro !== false) {
+      fail(`Expected Bedroom_PcTower absent from runtime scene during intro_seated, got ${pcTowerAtIntro}`)
+    }
     const introSeatedStats = await sampleFrameStats(page, 1200)
     await page.screenshot('01-intro-laptop.png')
     logPass(`Captured 01-intro-laptop.png (Beat 2 open laptop), perf=${JSON.stringify(introSeatedPerf)}, pacing=${JSON.stringify(introSeatedStats)}`)
@@ -902,13 +953,16 @@ async function runDesktopSuite(browser, baseUrl) {
     if (shelfPerf.activeLights > 6) {
       fail(`Exceeded <=6 active lights at shelf: ${JSON.stringify(shelfPerf)}`)
     }
+    if (shelfPerf.drawCalls > 125) {
+      fail(`shelf_ready drawCalls=${shelfPerf.drawCalls} exceeds hard gate <= 125 (target <= 120)`)
+    }
     if (walkPerf.drawCalls >= shelfPerf.drawCalls || gazePerf.drawCalls >= shelfPerf.drawCalls) {
       fail(
         `Expected intro walk/gaze drawCalls < shelfPerf.drawCalls (no full-scale shop draw-call spike): walk=${walkPerf.drawCalls}, gaze=${gazePerf.drawCalls}, shelf=${shelfPerf.drawCalls}`
       )
     }
     const shelfStats = await sampleFrameStats(page, 1200)
-    logPass(`Shelf telemetry: ${JSON.stringify(shelfPerf)}, pacing=${JSON.stringify(shelfStats)}`)
+    logPass(`Shelf telemetry (drawCalls=${shelfPerf.drawCalls}, target <= 120, gate <= 125): ${JSON.stringify(shelfPerf)}, pacing=${JSON.stringify(shelfStats)}`)
 
     if (process.env.USE_GPU === '1') {
       const baselineGpuP95 = Math.max(introSeatedStats.p95Ms, shelfStats.p95Ms, 18)
@@ -1025,6 +1079,10 @@ async function runDesktopSuite(browser, baseUrl) {
     if (lookoutPerf.activeLights > 6) {
       fail(`Exceeded <=6 active lights during bedroom lookout: ${JSON.stringify(lookoutPerf)}`)
     }
+    const pcTowerAtLookout = await page.eval(() => window.__RAMEN_SCENE_PROBE__?.hasObject('Bedroom_PcTower') ?? null)
+    if (pcTowerAtLookout !== false) {
+      fail(`Expected Bedroom_PcTower absent from runtime scene during lookout, got ${pcTowerAtLookout}`)
+    }
     const lookoutStats = await sampleFrameStats(page, 1200)
     logPass(`Lookout telemetry (culling active): ${JSON.stringify(lookoutPerf)}, pacing=${JSON.stringify(lookoutStats)}`)
 
@@ -1079,6 +1137,119 @@ async function runDesktopSuite(browser, baseUrl) {
       { timeoutMs: Math.max(20000, Math.round(5000 * simScale)), intervalMs: 120, label: 'menu close via [E] key' }
     )
     await sleep(400)
+
+    // Exercise interactive shop counter & wall objects (Bowl, Companion, Daruma, all 5 Kifuda plaques)
+    const aimAndProject = async (worldPos, { pitchUp = false, yawDir = null, maxTaps = 14 } = {}) => {
+      if (pitchUp) {
+        await page.drag(720, 300, 720, 480, 8)
+        await sleep(Math.min(2500, Math.round(350 * simScale)))
+      }
+      for (let tap = 0; tap <= maxTaps; tap += 1) {
+        const pt = await page.eval(
+          ([wx, wy, wz]) => window.__RAMEN_SCENE_PROBE__?.projectWorldPoint(wx, wy, wz) || null,
+          worldPos
+        )
+        if (pt && pt.inView && Math.abs(pt.ndcX) <= 0.80 && Math.abs(pt.ndcY) <= 0.80) {
+          return pt
+        }
+        if (tap === maxTaps || !yawDir) break
+        if (yawDir === 'left') {
+          await page.pressKey('a', 'KeyA', 65)
+        } else {
+          await page.pressKey('d', 'KeyD', 68)
+        }
+        await sleep(Math.min(1800, Math.round(160 * simScale)))
+      }
+      return page.eval(
+        ([wx, wy, wz]) => window.__RAMEN_SCENE_PROBE__?.projectWorldPoint(wx, wy, wz) || null,
+        worldPos
+      )
+    }
+
+    // 1. Ramen Bowl click -> inspect toast
+    const bowlPt = await aimAndProject([0.12, 0.91, -2.36], { yawDir: 'left', maxTaps: 4 })
+    if (!bowlPt?.inView) fail(`Ramen Bowl not in view for click check: ${JSON.stringify(bowlPt)}`)
+    await page.clickCenter({ x: bowlPt.x - 4, y: bowlPt.y - 4, width: 8, height: 8 }, 'Ramen Bowl')
+    const bowlToast = await page.waitFor(
+      () => {
+        const t = document.querySelector('[data-inspect-toast="true"]')
+        return t ? (t.textContent || '').trim() : null
+      },
+      { timeoutMs: 5000, intervalMs: 60, label: 'Ramen Bowl inspect tooltip' }
+    )
+    if (!/ramen|broth|bowl/i.test(bowlToast)) {
+      fail(`Unexpected Ramen Bowl tooltip text: "${bowlToast}"`)
+    }
+    logPass(`Verified Ramen Bowl click & tooltip: "${bowlToast}"`)
+
+    // 2. Companion petting (ArtemisCat on counter deck) -> inspect toast
+    const artemisPt = await aimAndProject([1.03, 0.98, -1.59], { yawDir: 'right', maxTaps: 8 })
+    if (!artemisPt?.inView) fail(`ArtemisCat not in view for click check: ${JSON.stringify(artemisPt)}`)
+    await page.clickCenter({ x: artemisPt.x - 4, y: artemisPt.y - 4, width: 8, height: 8 }, 'ArtemisCat companion')
+    const companionToast = await page.waitFor(
+      () => {
+        const t = document.querySelector('[data-inspect-toast="true"]')
+        const txt = t ? (t.textContent || '').trim() : ''
+        return /artemis|cat|purr|watch/i.test(txt) ? txt : null
+      },
+      { timeoutMs: 5000, intervalMs: 60, label: 'Companion petting tooltip' }
+    )
+    logPass(`Verified Companion petting click & tooltip: "${companionToast}"`)
+
+    // 3. Daruma Doll click -> eye painting tooltip
+    const darumaPt = await aimAndProject([-0.91, 0.472, -5.33], { yawDir: 'left', maxTaps: 16 })
+    if (!darumaPt?.inView) fail(`Daruma Doll not in view for click check: ${JSON.stringify(darumaPt)}`)
+    await page.clickCenter({ x: darumaPt.x - 4, y: darumaPt.y - 4, width: 8, height: 8 }, 'Daruma Doll')
+    const darumaToast = await page.waitFor(
+      () => {
+        const t = document.querySelector('[data-inspect-toast="true"]')
+        const txt = t ? (t.textContent || '').trim() : ''
+        return /daruma|eye|wish/i.test(txt) ? txt : null
+      },
+      { timeoutMs: 5000, intervalMs: 60, label: 'Daruma eye painting tooltip' }
+    )
+    logPass(`Verified Daruma Doll click & eye painting tooltip: "${darumaToast}"`)
+
+    // 4. All 5 Kifuda wooden menu plaques -> direct section jump
+    const kifudaSpecs = [
+      { label: 'About', pos: [0.24, 1.78, -1.58], yawDir: 'right', expectedCounter: '01 / 05' },
+      { label: 'Activity Bowl', pos: [0.24, 1.78, -1.98], yawDir: 'right', expectedCounter: '02 / 05' },
+      { label: 'QwerNFC', pos: [0.24, 1.78, -2.96], yawDir: 'left', expectedCounter: '03 / 05' },
+      { label: 'Skills', pos: [0.24, 1.78, -3.36], yawDir: 'left', expectedCounter: '02 / 05', checkSkills: true },
+      { label: 'Contact', pos: [0.24, 1.78, -3.76], yawDir: 'left', expectedCounter: '05 / 05' },
+    ]
+    for (const kif of kifudaSpecs) {
+      const kPt = await aimAndProject(kif.pos, { pitchUp: true, yawDir: kif.yawDir, maxTaps: 16 })
+      if (!kPt?.inView) fail(`Kifuda "${kif.label}" not in view for click check: ${JSON.stringify(kPt)}`)
+      await page.clickCenter({ x: kPt.x - 4, y: kPt.y - 4, width: 8, height: 8 }, `Kifuda ${kif.label}`)
+      await page.waitFor(
+        () => {
+          const overlay = document.querySelector('.flipbookOverlay')
+          return Boolean(overlay && overlay.classList.contains('is-open'))
+        },
+        { timeoutMs: Math.max(15000, Math.round(4500 * simScale)), intervalMs: 100, label: `Kifuda ${kif.label} open` }
+      )
+      const counter = await page.eval(
+        () => (document.querySelector('.flipbookControls__counter')?.textContent || '').trim()
+      )
+      if (counter !== kif.expectedCounter) {
+        fail(`Kifuda "${kif.label}" opened spread "${counter}", expected "${kif.expectedCounter}"`)
+      }
+      if (kif.checkSkills) {
+        const hasSkills = await page.eval(() => Boolean(document.querySelector('[data-section="skills"], .oshinagaki__skillsGrid')))
+        if (!hasSkills) fail('Kifuda "Skills" did not render .oshinagaki__skillsGrid')
+      }
+      await page.pressKey('Escape', 'Escape', 27)
+      await page.waitFor(
+        () => {
+          const overlay = document.querySelector('.flipbookOverlay')
+          return !overlay || (!overlay.classList.contains('is-open') && !overlay.classList.contains('is-transitioning'))
+        },
+        { timeoutMs: Math.max(15000, Math.round(4500 * simScale)), intervalMs: 100, label: `Kifuda ${kif.label} close` }
+      )
+      await sleep(200)
+    }
+    logPass('Verified all 5 Kifuda plaque section jumps (About, Activity Bowl, QwerNFC, Skills, Contact)')
 
     // Open unified Sound/EQ/Settings popover
     const gearBtn = await findButtonRect(page, { selector: 'button[aria-controls="ramen-sound-mixer"]' })
@@ -1231,6 +1402,11 @@ async function runDesktopSuite(browser, baseUrl) {
       fail(`Desktop console/page errors encountered:\n${page.errors.join('\n')}`)
     }
     logPass('Desktop QA completed with 0 console errors & 0 page errors')
+  } catch (err) {
+    if (page.errors.length > 0) {
+      console.error('  [PAGE ERRORS CAPTURED]:\n  ' + page.errors.join('\n  '))
+    }
+    throw err
   } finally {
     await page.close()
   }

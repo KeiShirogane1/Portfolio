@@ -140,8 +140,7 @@ const KomainuModels = memo(function KomainuModels({ ungyoAssets, agyoAssets, mat
       {statueGroups.map(({ st, groupName, geo }) => (
         <group key={st.id} name={groupName}>
           <mesh geometry={geo.shadowsGeo} material={materials.shadowMat} />
-          <mesh geometry={geo.mossyCapsGeo} material={materials.mossyCapMat} receiveShadow />
-          <mesh geometry={geo.shaftsGeo} material={materials.graniteMat} receiveShadow />
+          <mesh geometry={geo.pedestalStoneGeo} material={materials.mossyCapMat} receiveShadow />
           <mesh geometry={geo.plaquesGeo} material={materials.shaftFrontMat} receiveShadow />
           <group
             name={`KomainuSculpture_${st.id}`}
@@ -182,7 +181,7 @@ function KomainuStatues({ textures }) {
           localRot: [-Math.PI / 2, 0, 0],
         },
       ]),
-      mossyCapsGeo: mergePedestalParts([
+      pedestalStoneGeo: mergePedestalParts([
         {
           geo: bottomPlinthGeo,
           baseX: st.x,
@@ -191,20 +190,18 @@ function KomainuStatues({ textures }) {
           localPos: [0, 0.035, 0],
         },
         {
-          geo: mossyCapGeo,
-          baseX: st.x,
-          baseZ: st.z,
-          rotY: st.rotY,
-          localPos: [0, 0.44, 0],
-        },
-      ]),
-      shaftsGeo: mergePedestalParts([
-        {
           geo: shaftGeo,
           baseX: st.x,
           baseZ: st.z,
           rotY: st.rotY,
           localPos: [0, 0.235, 0],
+        },
+        {
+          geo: mossyCapGeo,
+          baseX: st.x,
+          baseZ: st.z,
+          rotY: st.rotY,
+          localPos: [0, 0.44, 0],
         },
       ]),
       plaquesGeo: mergePedestalParts([
@@ -284,12 +281,10 @@ function KomainuStatues({ textures }) {
   useEffect(() => {
     return () => {
       assets.ungyoAssets.shadowsGeo.dispose()
-      assets.ungyoAssets.mossyCapsGeo.dispose()
-      assets.ungyoAssets.shaftsGeo.dispose()
+      assets.ungyoAssets.pedestalStoneGeo.dispose()
       assets.ungyoAssets.plaquesGeo.dispose()
       assets.agyoAssets.shadowsGeo.dispose()
-      assets.agyoAssets.mossyCapsGeo.dispose()
-      assets.agyoAssets.shaftsGeo.dispose()
+      assets.agyoAssets.pedestalStoneGeo.dispose()
       assets.agyoAssets.plaquesGeo.dispose()
       assets.materials.graniteMat.dispose()
       assets.materials.shaftFrontMat.dispose()

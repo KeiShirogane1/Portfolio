@@ -120,8 +120,10 @@ function mergeStaticParts(parts) {
   const euler = new THREE.Euler()
   const posVec = new THREE.Vector3()
   const scaleVec = new THREE.Vector3(1, 1, 1)
+  const vColor = new THREE.Color()
 
   const hasNonIndexed = parts.some((p) => !p.geo.index)
+  const useColor = parts.some((p) => Boolean(p.color))
   const prepared = []
 
   for (let i = 0; i < parts.length; i += 1) {
@@ -151,6 +153,18 @@ function mergeStaticParts(parts) {
       g.applyMatrix4(finalMat4)
     } else {
       g.applyMatrix4(mat4)
+    }
+    if (useColor) {
+      vColor.set(p.color || '#ffffff')
+      const count = g.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const b3 = v * 3
+        colors[b3] = vColor.r
+        colors[b3 + 1] = vColor.g
+        colors[b3 + 2] = vColor.b
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     }
     prepared.push(g)
   }
@@ -241,9 +255,10 @@ function CounterRadio({
     const outlineHullGeo = createRoundedCabinetGeometry(CABINET_W, CABINET_H, CABINET_D, 0.011, 0.003)
     const frontRimGeo = createFrontBorderRimGeometry(CABINET_W, CABINET_H, 0.0065, 0.006, 0.011)
     const hitProxyGeo = new THREE.BoxGeometry(CABINET_W, CABINET_H, CABINET_D)
+    const nextButtonHitGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.008, 12)
     const dialScaleTex = createDialScaleTexture()
 
-    const brassParts = [
+    const radioMetalParts = [
       // 4 turned brass feet resting flush on counterTopY
       ...[
         [-CABINET_W * 0.36, -CABINET_D * 0.32],
@@ -253,86 +268,109 @@ function CounterRadio({
       ].map(([fx, fz]) => ({
         geo: new THREE.CylinderGeometry(0.0065, 0.0052, FOOT_H, 12),
         pos: [fx, -CABINET_H / 2 - FOOT_H / 2, fz],
+        color: '#cfa052',
       })),
       // Speaker grille bezel
       {
         geo: new THREE.BoxGeometry(0.084, 0.048, 0.002),
         pos: [-0.014, -0.012, frontZ + 0.0006],
+        color: '#cfa052',
       },
       // 4 speaker grille louvers
       ...louverY.map((ly) => ({
         geo: new THREE.BoxGeometry(0.078, 0.0024, 0.0022),
         pos: [-0.014, -0.012 + ly, frontZ + 0.0028],
+        color: '#cfa052',
       })),
       // Tuning dial brass bezel
       {
         geo: new THREE.BoxGeometry(0.084, 0.025, 0.0026),
         pos: [-0.014, 0.024, frontZ + 0.0008],
+        color: '#cfa052',
       },
       // Rotary knob brass collar, center disc & indicator notch
       {
         geo: new THREE.CylinderGeometry(0.0135, 0.0145, 0.003, 18),
         pos: [0.044, -0.004, frontZ + 0.001],
         rot: [Math.PI / 2, 0, 0],
+        color: '#cfa052',
       },
       {
         geo: new THREE.CylinderGeometry(0.0065, 0.0065, 0.0012, 16),
         pos: [0.044, -0.004, frontZ + 0.0098],
         rot: [Math.PI / 2, 0, 0],
+        color: '#cfa052',
       },
       {
         geo: new THREE.BoxGeometry(0.0016, 0.005, 0.001),
         pos: [0.0475, 0.0005, frontZ + 0.0102],
+        color: '#cfa052',
       },
       // Track-skip button escutcheon ring & engraved chevron
       {
         geo: new THREE.CylinderGeometry(0.0095, 0.0105, 0.003, 16),
         pos: [0.042, CABINET_H / 2 + 0.001, 0.008],
+        color: '#cfa052',
       },
       {
         geo: new THREE.BoxGeometry(0.006, 0.0008, 0.0022),
         pos: [0.042, CABINET_H / 2 + 0.0067, 0.008],
+        color: '#cfa052',
       },
-      // Antenna base collar & tip ball
+      // Track-skip button brushed steel cap
+      {
+        geo: new THREE.CylinderGeometry(0.0072, 0.0078, 0.0045, 16),
+        pos: [0.042, CABINET_H / 2 + 0.0042, 0.008],
+        color: '#c2c7ce',
+      },
+      // Antenna base collar, tip ball & telescopic steel shafts
       {
         geo: new THREE.CylinderGeometry(0.0042, 0.0052, 0.006, 12),
         pos: [0, 0.003, 0],
         parentPos: antennaPos,
         parentRot: antennaRot,
+        color: '#cfa052',
       },
       {
         geo: new THREE.SphereGeometry(0.0024, 10, 8),
         pos: [0, 0.114, 0],
         parentPos: antennaPos,
         parentRot: antennaRot,
+        color: '#cfa052',
       },
-    ]
-    const brassStaticGeo = mergeStaticParts(brassParts)
-
-    const bakeliteStaticGeo = mergeStaticParts([
-      {
-        geo: new THREE.BoxGeometry(CABINET_W - 0.022, CABINET_H - 0.022, 0.002),
-        pos: [0, 0, -frontZ - 0.0005],
-      },
-      {
-        geo: new THREE.CylinderGeometry(0.0105, 0.0118, 0.008, 18),
-        pos: [0.044, -0.004, frontZ + 0.0055],
-        rot: [Math.PI / 2, 0, 0],
-      },
-    ])
-
-    const antennaSteelGeo = mergeStaticParts([
       {
         geo: new THREE.CylinderGeometry(0.0018, 0.0026, 0.068, 10),
         pos: [0, 0.036, 0],
         parentPos: antennaPos,
         parentRot: antennaRot,
+        color: '#c2c7ce',
       },
       {
         geo: new THREE.CylinderGeometry(0.0011, 0.0016, 0.048, 10),
         pos: [0, 0.088, 0],
         parentPos: antennaPos,
         parentRot: antennaRot,
+        color: '#c2c7ce',
+      },
+    ]
+    const radioMetalStaticGeo = mergeStaticParts(radioMetalParts)
+
+    const radioDarkDetailsGeo = mergeStaticParts([
+      {
+        geo: new THREE.BoxGeometry(CABINET_W - 0.022, CABINET_H - 0.022, 0.002),
+        pos: [0, 0, -frontZ - 0.0005],
+        color: '#1f1916',
+      },
+      {
+        geo: new THREE.CylinderGeometry(0.0105, 0.0118, 0.008, 18),
+        pos: [0.044, -0.004, frontZ + 0.0055],
+        rot: [Math.PI / 2, 0, 0],
+        color: '#1f1916',
+      },
+      {
+        geo: new THREE.BoxGeometry(0.078, 0.042, 0.0015),
+        pos: [-0.014, -0.012, frontZ + 0.0014],
+        color: '#1b1410',
       },
     ])
 
@@ -341,10 +379,10 @@ function CounterRadio({
       outlineHullGeo,
       frontRimGeo,
       hitProxyGeo,
+      nextButtonHitGeo,
       dialScaleTex,
-      brassStaticGeo,
-      bakeliteStaticGeo,
-      antennaSteelGeo,
+      radioMetalStaticGeo,
+      radioDarkDetailsGeo,
     }
   }, [])
 
@@ -361,41 +399,26 @@ function CounterRadio({
       metalness: 0.06,
     })
 
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: '#cfa052',
-      roughness: 0.30,
-      metalness: 0.86,
+    const radioMetalMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.29,
+      metalness: 0.87,
     })
 
-    const brushedSteelMat = new THREE.MeshStandardMaterial({
-      color: '#c2c7ce',
-      map: textures?.stainlessSteel?.map || null,
-      normalMap: textures?.stainlessSteel?.normalMap || null,
-      normalScale: STEEL_NORMAL_SCALE,
-      roughness: 0.28,
-      metalness: 0.88,
-    })
-
-    const clothMat = new THREE.MeshStandardMaterial({
-      color: '#1b1410',
+    const radioDarkDetailsMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
       normalMap: textures?.clothNormal || null,
-      roughness: 0.86,
-      metalness: 0.02,
-    })
-
-    const bakeliteMat = new THREE.MeshStandardMaterial({
-      color: '#1f1916',
-      roughness: 0.38,
-      metalness: 0.14,
+      roughness: 0.64,
+      metalness: 0.08,
     })
 
     return {
       hitProxyMat,
       cabinetMat,
-      brassMat,
-      brushedSteelMat,
-      clothMat,
-      bakeliteMat,
+      radioMetalMat,
+      radioDarkDetailsMat,
     }
   }, [textures])
 
@@ -405,10 +428,10 @@ function CounterRadio({
       staticGeos.outlineHullGeo.dispose()
       staticGeos.frontRimGeo.dispose()
       staticGeos.hitProxyGeo.dispose()
+      staticGeos.nextButtonHitGeo.dispose()
       staticGeos.dialScaleTex.dispose()
-      staticGeos.brassStaticGeo.dispose()
-      staticGeos.bakeliteStaticGeo.dispose()
-      staticGeos.antennaSteelGeo.dispose()
+      staticGeos.radioMetalStaticGeo.dispose()
+      staticGeos.radioDarkDetailsGeo.dispose()
     }
   }, [staticGeos])
 
@@ -416,10 +439,8 @@ function CounterRadio({
     return () => {
       assets.hitProxyMat.dispose()
       assets.cabinetMat.dispose()
-      assets.brassMat.dispose()
-      assets.brushedSteelMat.dispose()
-      assets.clothMat.dispose()
-      assets.bakeliteMat.dispose()
+      assets.radioMetalMat.dispose()
+      assets.radioDarkDetailsMat.dispose()
     }
   }, [assets])
 
@@ -619,44 +640,28 @@ function CounterRadio({
           onPointerOut={handlePointerOut}
         />
 
-        {/* Warm wooden cabinet body */}
+        {/* Warm wooden cabinet body (contactShadow already baked on counter) */}
         <mesh
           geometry={staticGeos.cabinetGeo}
           material={assets.cabinetMat}
-          castShadow
+          castShadow={false}
           receiveShadow
           raycast={NO_RAYCAST}
         />
 
-        {/* Merged static brass hardware (feet, grille bezel/louvers, dial bezel, knob trim, button ring/chevron, antenna collar/tip) */}
+        {/* Merged static brass & steel hardware (feet, grille bezel/louvers, dial bezel, knob trim, button, antenna) */}
         <mesh
-          geometry={staticGeos.brassStaticGeo}
-          material={assets.brassMat}
+          geometry={staticGeos.radioMetalStaticGeo}
+          material={assets.radioMetalMat}
           raycast={NO_RAYCAST}
         />
 
-        {/* Merged static Bakelite parts (rear recessed badge plate + rotary knob body) */}
+        {/* Merged static Bakelite & speaker grille cloth */}
         <mesh
-          geometry={staticGeos.bakeliteStaticGeo}
-          material={assets.bakeliteMat}
+          geometry={staticGeos.radioDarkDetailsGeo}
+          material={assets.radioDarkDetailsMat}
           raycast={NO_RAYCAST}
         />
-
-        {/* Merged telescopic antenna steel shafts */}
-        <mesh
-          geometry={staticGeos.antennaSteelGeo}
-          material={assets.brushedSteelMat}
-          raycast={NO_RAYCAST}
-        />
-
-        {/* Speaker Grille Cloth */}
-        <mesh
-          position={[-0.014, -0.012, frontZ + 0.0014]}
-          material={assets.clothMat}
-          raycast={NO_RAYCAST}
-        >
-          <boxGeometry args={[0.078, 0.042, 0.0015]} />
-        </mesh>
 
         {/* Backlit Tuning Dial Window (Upper-Left Front Face) */}
         <group position={[-0.014, 0.024, frontZ + 0.0008]}>
@@ -693,23 +698,17 @@ function CounterRadio({
           />
         </mesh>
 
-        {/* Distinct Clickable Track-Skip Button on Top-Right Bezel */}
-        <group
+        {/* Distinct Clickable Track-Skip Button Hit-Proxy on Top-Right Bezel */}
+        <mesh
           name="RadioNextButton"
-          position={[0.042, CABINET_H / 2 + 0.001, 0.008]}
-        >
-          {/* Raised tactile button cap */}
-          <mesh
-            position={[0, 0.0032, 0]}
-            material={assets.brushedSteelMat}
-            raycast={interactive ? THREE.Mesh.prototype.raycast : NO_RAYCAST}
-            onClick={handleNextClick}
-            onPointerOver={handlePointerOver}
-            onPointerOut={handlePointerOut}
-          >
-            <cylinderGeometry args={[0.0072, 0.0078, 0.0045, 16]} />
-          </mesh>
-        </group>
+          position={[0.042, CABINET_H / 2 + 0.0042, 0.008]}
+          geometry={staticGeos.nextButtonHitGeo}
+          material={assets.hitProxyMat}
+          raycast={interactive ? THREE.Mesh.prototype.raycast : NO_RAYCAST}
+          onClick={handleNextClick}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+        />
 
         {/* Glowing Hover Outer Border: BackSide Expanded Silhouette Hull */}
         <mesh

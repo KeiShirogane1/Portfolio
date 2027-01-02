@@ -18,6 +18,8 @@ import '../styles/ramen.css'
 
 const LOADER_SAFETY_TIMEOUT_MS = 18000
 const PERF_BOUNDS = (refreshrate) => (refreshrate > 100 ? [48, 95] : [36, 56])
+const INSPECT_TOOLTIP_DURATION_MS = 2800
+const SCRATCH_PROBE_VEC = new THREE.Vector3()
 
 export default function RamenExperience() {
   const rootRef = useRef(null)
@@ -31,8 +33,11 @@ export default function RamenExperience() {
   const canvasRectRef = useRef(null)
   const hudProgressRef = useRef(null)
   const hudProgressFillRef = useRef(null)
-  const menuHoverRef = useRef(false)
-  const radioHoverRef = useRef(false)
+  const inspectHoverSourcesRef = useRef(new Set())
+  const inspectTooltipTimerRef = useRef(0)
+  const inspectTooltipNonceRef = useRef(0)
+  const sceneRef = useRef(null)
+  const cameraRef = useRef(null)
   const dragStateRef = useRef({
     activeId: null,
     startX: 0,
@@ -78,7 +83,12 @@ export default function RamenExperience() {
   const [sceneReady, setSceneReady] = useState(false)
   const [introPhase, setIntroPhase] = useState('loading')
   const [introResetNonce, setIntroResetNonce] = useState(0)
+  const [perfMonitorSettled, setPerfMonitorSettled] = useState(false)
   const [perfDegraded, setPerfDegraded] = useState(false)
+  const [inspectTooltip, setInspectTooltip] = useState(null)
+  const [requestedSpread, setRequestedSpread] = useState(null)
+  const [requestedSection, setRequestedSection] = useState(null)
+  const [requestNonce, setRequestNonce] = useState(0)
   const [webglLost, setWebglLost] = useState(false)
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined' &&
@@ -86,39 +96,82 @@ export default function RamenExperience() {
   )
 
   const menuActive = menuPhase !== 'closed'
+  const canInspectObjects = canInspectMenu && !menuActive && introPhase === 'shelf_ready'
 
   const clearHeadLookKeys = useCallback(() => {
     headLookKeysRef.current.left = false
     headLookKeysRef.current.right = false
   }, [])
 
+  const clearInspectTooltip = useCallback(() => {
+    if (inspectTooltipTimerRef.current) {
+      window.clearTimeout(inspectTooltipTimerRef.current)
+      inspectTooltipTimerRef.current = 0
+    }
+    setInspectTooltip(null)
+  }, [])
+
   const syncCursor = useCallback(() => {
     const wrap = canvasWrapRef.current
     if (!wrap) return
     const active =
+      introPhaseRef.current === 'shelf_ready' &&
       menuPhaseRef.current === 'closed' &&
-      (menuHoverRef.current || radioHoverRef.current)
+      inspectHoverSourcesRef.current.size > 0
     wrap.style.cursor = active ? 'pointer' : ''
   }, [])
 
-  const handleMenuHoverChange = useCallback(
-    (hovered) => {
+  const handleInspectHoverChange = useCallback(
+    (sourceKey, hovered) => {
+      if (!sourceKey) return
+      const set = inspectHoverSourcesRef.current
       const next = Boolean(hovered)
-      if (menuHoverRef.current === next) return
-      menuHoverRef.current = next
+      if (next) {
+        if (set.has(sourceKey)) return
+        set.add(sourceKey)
+      } else {
+        if (!set.has(sourceKey)) return
+        set.delete(sourceKey)
+      }
       syncCursor()
     },
     [syncCursor]
   )
 
+  const handleMenuHoverChange = useCallback(
+    (hovered) => handleInspectHoverChange('menu', hovered),
+    [handleInspectHoverChange]
+  )
+
   const handleRadioHoverChange = useCallback(
-    (hovered) => {
-      const next = Boolean(hovered)
-      if (radioHoverRef.current === next) return
-      radioHoverRef.current = next
-      syncCursor()
+    (hovered) => handleInspectHoverChange('radio', hovered),
+    [handleInspectHoverChange]
+  )
+
+  const handleInspectTooltip = useCallback(
+    (payload) => {
+      if (!payload || !payload.title) {
+        clearInspectTooltip()
+        return
+      }
+      if (inspectTooltipTimerRef.current) {
+        window.clearTimeout(inspectTooltipTimerRef.current)
+        inspectTooltipTimerRef.current = 0
+      }
+      const nextNonce = ++inspectTooltipNonceRef.current
+      setInspectTooltip({
+        id: payload.id || 'inspect',
+        title: String(payload.title),
+        jp: payload.jp ? String(payload.jp) : '',
+        subtitle: payload.subtitle ? String(payload.subtitle) : '',
+        nonce: nextNonce,
+      })
+      inspectTooltipTimerRef.current = window.setTimeout(() => {
+        inspectTooltipTimerRef.current = 0
+        setInspectTooltip((prev) => (prev && prev.nonce === nextNonce ? null : prev))
+      }, INSPECT_TOOLTIP_DURATION_MS)
     },
-    [syncCursor]
+    [clearInspectTooltip]
   )
 
   const advanceLoadProgress = useCallback((nextPct, label) => {
@@ -141,9 +194,11 @@ export default function RamenExperience() {
     menuPhaseRef.current = menuPhase
     if (menuPhase !== 'closed') {
       clearHeadLookKeys()
+      clearInspectTooltip()
+      inspectHoverSourcesRef.current.clear()
     }
     syncCursor()
-  }, [menuPhase, clearHeadLookKeys, syncCursor])
+  }, [menuPhase, clearHeadLookKeys, clearInspectTooltip, syncCursor])
 
   const framing = useMemo(
     () => computeRamenFraming(size.width, size.height),
@@ -167,14 +222,26 @@ export default function RamenExperience() {
   }, [perfDegraded, quality.dpr])
 
   const handlePerfDecline = useCallback(() => {
-    if (!sceneReadyRef.current) return
+    if (!sceneReadyRef.current || introPhaseRef.current !== 'shelf_ready') return
     setPerfDegraded((prev) => (prev ? prev : true))
   }, [])
 
   const handlePerfIncline = useCallback(() => {
-    if (!sceneReadyRef.current) return
+    if (!sceneReadyRef.current || introPhaseRef.current !== 'shelf_ready') return
     setPerfDegraded((prev) => (prev ? false : prev))
   }, [])
+
+  // Defer PerformanceMonitor DPR / quality transitions until shelf_ready has settled >= 400ms
+  useEffect(() => {
+    if (!sceneReady || introPhase !== 'shelf_ready') {
+      setPerfMonitorSettled(false)
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      setPerfMonitorSettled(true)
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [sceneReady, introPhase])
 
   // Track viewport size with ResizeObserver for responsive mobile/desktop spline framing
   useEffect(() => {
@@ -217,6 +284,9 @@ export default function RamenExperience() {
     introPhaseRef.current = introPhase
     if (introPhase !== 'shelf_ready') {
       clearHeadLookKeys()
+      clearInspectTooltip()
+      inspectHoverSourcesRef.current.clear()
+      syncCursor()
       dragStateRef.current = {
         activeId: null,
         startX: 0,
@@ -226,7 +296,12 @@ export default function RamenExperience() {
         captured: false,
       }
     }
-  }, [introPhase, clearHeadLookKeys])
+    if (introPhase === 'shelf_ready') {
+      audioRef.current?.setIntroAudioMode?.('shop')
+    } else if (introPhase !== 'intro_shrink') {
+      audioRef.current?.setIntroAudioMode?.('bedroom')
+    }
+  }, [introPhase, clearHeadLookKeys, clearInspectTooltip, syncCursor])
 
   // Start intro (or jump straight to shelf if reducedMotion) once sceneReady flips true
   useEffect(() => {
@@ -343,9 +418,13 @@ export default function RamenExperience() {
     }
   }, [advanceLoadProgress])
 
-  // Clean up WebGL context listeners on unmount
+  // Clean up WebGL context listeners & tooltip timer on unmount
   useEffect(() => {
     return () => {
+      if (inspectTooltipTimerRef.current) {
+        window.clearTimeout(inspectTooltipTimerRef.current)
+        inspectTooltipTimerRef.current = 0
+      }
       glCleanupRef.current?.()
       glCleanupRef.current = null
     }
@@ -423,7 +502,7 @@ export default function RamenExperience() {
     }
   }, [reducedMotion, menuPhase, handleFlipbookProgress])
 
-  const openMenu = useCallback(() => {
+  const beginMenuOpen = useCallback(() => {
     if (introPhaseRef.current !== 'shelf_ready') return
     headLookTargetRef.current.yaw = 0
     headLookTargetRef.current.pitch = 0
@@ -439,6 +518,25 @@ export default function RamenExperience() {
       commitMenuPhase(reducedMotion ? 'open' : 'lifting')
     }
   }, [reducedMotion, commitMenuPhase, handleFlipbookProgress])
+
+  const openMenu = useCallback(() => {
+    if (introPhaseRef.current !== 'shelf_ready') return
+    setRequestedSpread(null)
+    setRequestedSection(null)
+    beginMenuOpen()
+  }, [beginMenuOpen])
+
+  const handleOpenMenuSection = useCallback(
+    (spreadIndex, sectionId) => {
+      if (introPhaseRef.current !== 'shelf_ready') return
+      const nextSpread = Number.isFinite(Number(spreadIndex)) ? Number(spreadIndex) : 0
+      setRequestedSpread(nextSpread)
+      setRequestedSection(sectionId ? String(sectionId) : null)
+      setRequestNonce((n) => n + 1)
+      beginMenuOpen()
+    },
+    [beginMenuOpen]
+  )
 
   const closeMenu = useCallback(() => {
     const phase = menuPhaseRef.current
@@ -523,8 +621,20 @@ export default function RamenExperience() {
     audioRef.current?.setChefStirring(stirring)
   }, [])
 
-  const handleCompanionSfx = useCallback((who) => {
-    audioRef.current?.playCompanionSfx(who)
+  const handleCompanionSfx = useCallback((who, opts) => {
+    audioRef.current?.playCompanionSfx?.(who, opts)
+  }, [])
+
+  const handleBowlInspectSfx = useCallback(() => {
+    audioRef.current?.playBowlInspectSfx?.()
+  }, [])
+
+  const handleDarumaSfx = useCallback((stage) => {
+    audioRef.current?.playDarumaSfx?.(stage)
+  }, [])
+
+  const handleDreamTransitionStage = useCallback((stage) => {
+    audioRef.current?.setIntroAudioMode?.(stage)
   }, [])
 
   const handlePassNoren = useCallback(() => {
@@ -563,6 +673,12 @@ export default function RamenExperience() {
         clearHeadLookKeys()
       }
 
+      if (!nextInspectMenu) {
+        clearInspectTooltip()
+        inspectHoverSourcesRef.current.clear()
+        syncCursor()
+      }
+
       setIsSeated((prev) => (prev === nextSeated ? prev : nextSeated))
       setCanHeadTurn((prev) => (prev === nextHeadTurn ? prev : nextHeadTurn))
       setCanInspectMenu((prev) => (prev === nextInspectMenu ? prev : nextInspectMenu))
@@ -572,7 +688,7 @@ export default function RamenExperience() {
         closeMenu()
       }
     },
-    [closeMenu, clearHeadLookKeys]
+    [closeMenu, clearHeadLookKeys, clearInspectTooltip, syncCursor]
   )
 
   const handleSkipIntro = useCallback(() => {
@@ -582,10 +698,16 @@ export default function RamenExperience() {
     currentProgressRef.current = 0
     headLookTargetRef.current = { yaw: 0, pitch: 0 }
     clearHeadLookKeys()
+    clearInspectTooltip()
+    inspectHoverSourcesRef.current.clear()
+    syncCursor()
+    setRequestedSpread(null)
+    setRequestedSection(null)
+    audioRef.current?.setIntroAudioMode?.('shop')
     handleProgressSnapshot(0)
     handleEyelidClosure(0)
     setIntroResetNonce((n) => n + 1)
-  }, [clearHeadLookKeys, handleProgressSnapshot, handleEyelidClosure])
+  }, [clearHeadLookKeys, clearInspectTooltip, syncCursor, handleProgressSnapshot, handleEyelidClosure])
 
   const handleReplayIntro = useCallback(() => {
     commitMenuPhase('closed')
@@ -594,6 +716,12 @@ export default function RamenExperience() {
     currentProgressRef.current = 0
     headLookTargetRef.current = { yaw: 0, pitch: 0 }
     clearHeadLookKeys()
+    clearInspectTooltip()
+    inspectHoverSourcesRef.current.clear()
+    syncCursor()
+    setRequestedSpread(null)
+    setRequestedSection(null)
+    audioRef.current?.setIntroAudioMode?.('bedroom')
     handleProgressSnapshot(0)
     const nextPhase = reducedMotion ? 'shelf_ready' : 'intro_blink'
     handleEyelidClosure(nextPhase === 'shelf_ready' ? 0 : 1)
@@ -604,6 +732,8 @@ export default function RamenExperience() {
     commitMenuPhase,
     handleFlipbookProgress,
     clearHeadLookKeys,
+    clearInspectTooltip,
+    syncCursor,
     handleProgressSnapshot,
     handleEyelidClosure,
     reducedMotion,
@@ -862,8 +992,10 @@ export default function RamenExperience() {
     }
   }
 
-  const handleCanvasCreated = useCallback(({ gl }) => {
+  const handleCanvasCreated = useCallback(({ gl, scene, camera }) => {
     gl.shadowMap.type = THREE.PCFShadowMap
+    sceneRef.current = scene
+    cameraRef.current = camera
     const canvasEl = gl.domElement
 
     const onContextLost = (event) => {
@@ -881,10 +1013,47 @@ export default function RamenExperience() {
     canvasEl.addEventListener('webglcontextlost', onContextLost, false)
     canvasEl.addEventListener('webglcontextrestored', onContextRestored, false)
 
+    if (typeof window !== 'undefined') {
+      window.__RAMEN_SCENE_PROBE__ = {
+        hasObject(name) {
+          return Boolean(sceneRef.current?.getObjectByName(name))
+        },
+        projectWorldPoint(x, y, z) {
+          const cam = cameraRef.current
+          const rect = canvasWrapRef.current?.getBoundingClientRect()
+          if (!cam || !rect || rect.width <= 0 || rect.height <= 0) return null
+          cam.updateMatrixWorld()
+          SCRATCH_PROBE_VEC.set(x, y, z).project(cam)
+          const inView =
+            SCRATCH_PROBE_VEC.z >= -1 &&
+            SCRATCH_PROBE_VEC.z <= 1 &&
+            Math.abs(SCRATCH_PROBE_VEC.x) <= 0.94 &&
+            Math.abs(SCRATCH_PROBE_VEC.y) <= 0.94
+          return {
+            inView,
+            ndcX: SCRATCH_PROBE_VEC.x,
+            ndcY: SCRATCH_PROBE_VEC.y,
+            ndcZ: SCRATCH_PROBE_VEC.z,
+            x: rect.left + (SCRATCH_PROBE_VEC.x * 0.5 + 0.5) * rect.width,
+            y: rect.top + (-SCRATCH_PROBE_VEC.y * 0.5 + 0.5) * rect.height,
+          }
+        },
+      }
+    }
+
     glCleanupRef.current?.()
     glCleanupRef.current = () => {
       canvasEl.removeEventListener('webglcontextlost', onContextLost, false)
       canvasEl.removeEventListener('webglcontextrestored', onContextRestored, false)
+      sceneRef.current = null
+      cameraRef.current = null
+      if (typeof window !== 'undefined') {
+        try {
+          delete window.__RAMEN_SCENE_PROBE__
+        } catch {
+          // Ignore non-configurable fallback
+        }
+      }
     }
   }, [])
 
@@ -918,7 +1087,7 @@ export default function RamenExperience() {
           }}
           onCreated={handleCanvasCreated}
         >
-          {sceneReady && (
+          {sceneReady && perfMonitorSettled && (
             <PerformanceMonitor
               ms={350}
               iterations={6}
@@ -937,6 +1106,7 @@ export default function RamenExperience() {
             menuOpen={menuActive}
             menuPhase={menuPhase}
             canInspectMenu={canInspectMenu}
+            canInspectObjects={canInspectObjects}
             canInteractRadio={canInteractRadio}
             reducedMotion={reducedMotion}
             pointerParallaxRef={pointerParallaxRef}
@@ -952,7 +1122,9 @@ export default function RamenExperience() {
             onIntroPhaseChange={setIntroPhase}
             onIntroFootstep={handleIntroFootstep}
             onIntroLaptopClose={handleIntroLaptopClose}
+            onDreamTransitionStage={handleDreamTransitionStage}
             onOpenMenu={openMenu}
+            onOpenMenuSection={handleOpenMenuSection}
             onToggleMenu={toggleMenu}
             onCloseMenu={closeMenu}
             onMenuLiftComplete={handleMenuLiftComplete}
@@ -964,6 +1136,10 @@ export default function RamenExperience() {
             onNextTrack={handleNextTrack}
             onMenuHoverChange={handleMenuHoverChange}
             onRadioHoverChange={handleRadioHoverChange}
+            onInspectHoverChange={handleInspectHoverChange}
+            onInspectTooltip={handleInspectTooltip}
+            onBowlInspectSfx={handleBowlInspectSfx}
+            onDarumaSfx={handleDarumaSfx}
             onChefEvent={handleChefEvent}
             onChefStirringChange={handleChefStirringChange}
             onCompanionSfx={handleCompanionSfx}
@@ -993,6 +1169,7 @@ export default function RamenExperience() {
         progressFillRef={hudProgressFillRef}
         menuPromptRef={menuPromptRef}
         menuOpen={menuActive}
+        inspectTooltip={inspectTooltip}
         soundEnabled={radioState.soundEnabled}
         radioState={radioState}
         volumes={radioState.volumes}
@@ -1017,6 +1194,9 @@ export default function RamenExperience() {
         menuPhase={menuPhase}
         isOpen={menuActive}
         canInspectMenu={canInspectMenu}
+        requestedSpread={requestedSpread}
+        requestedSection={requestedSection}
+        requestNonce={requestNonce}
         overlayRef={flipbookOverlayRef}
         cardRef={flipbookCardRef}
         onClose={closeMenu}

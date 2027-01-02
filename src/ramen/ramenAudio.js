@@ -123,6 +123,7 @@ export function createRamenAudio() {
   let simmerGain = null
   let kitchenSfxGain = null
   let ambienceBusGain = null
+  let ambienceMuffleFilter = null
   let ambienceGain = null
   let companionsGain = null
   let uiSfxGain = null
@@ -138,6 +139,9 @@ export function createRamenAudio() {
   let historyCursor = 0
   let sceneProgress = 0
   let chefStirring = true
+  let introAudioMode = 'bedroom'
+  let introMusicScale = 0.22
+  let lastInteractiveCompanionAt = 0
   let disposed = false
   let isActivated = false
 
@@ -179,7 +183,26 @@ export function createRamenAudio() {
 
   function getMusicTargetGain() {
     if (!enabled || !radioPlaying || volumes.music <= 0.001) return 0.0001
-    return Math.max(0.0001, MUSIC_BUS_CEILING * volumes.music)
+    return Math.max(0.0001, MUSIC_BUS_CEILING * volumes.music * introMusicScale)
+  }
+
+  function getIntroFilterTargetHz(mode) {
+    if (mode === 'shrink_close') return 320
+    if (mode === 'bedroom') return 680
+    return 18000
+  }
+
+  function getIntroMusicScale(mode) {
+    return mode === 'bedroom' || mode === 'shrink_close' ? 0.22 : 1.0
+  }
+
+  function rampFilterFreq(filterNode, targetHz, rampSec = 0.2) {
+    if (!ctx || !filterNode) return
+    const now = ctx.currentTime
+    const safeTarget = Math.max(80, Math.min(20000, targetHz))
+    filterNode.frequency.cancelScheduledValues(now)
+    filterNode.frequency.setValueAtTime(Math.max(80, filterNode.frequency.value), now)
+    filterNode.frequency.exponentialRampToValueAtTime(safeTarget, now + Math.max(0.01, rampSec))
   }
 
   function rampGain(gainNode, target, rampSec = 0.04) {
@@ -246,7 +269,10 @@ export function createRamenAudio() {
     const indoorMix = p <= 0.35 ? 0 : p >= 0.65 ? 1 : (p - 0.35) / 0.3
     const nightTarget = 0.112 * (1 - indoorMix * 0.62)
     const stirBoost = chefStirring ? 1.22 : 1.0
-    const simmerTarget = (0.012 + 0.092 * indoorMix) * stirBoost
+    const isBedroomMuffled = introAudioMode === 'bedroom' || introAudioMode === 'shrink_close'
+    const simmerTarget = isBedroomMuffled
+      ? 0.0001
+      : (0.012 + 0.092 * indoorMix) * stirBoost
     return { nightTarget, simmerTarget }
   }
 
@@ -287,8 +313,10 @@ export function createRamenAudio() {
     cookingGain.gain.value = Math.max(0.0001, COOKING_BUS_CEILING * volumes.cooking)
     cookingGain.connect(masterGain)
 
+    introMusicScale = getIntroMusicScale(introAudioMode)
+
     simmerGain = ctx.createGain()
-    simmerGain.gain.value = 0.02
+    simmerGain.gain.value = computeAmbienceTargets().simmerTarget
     simmerGain.connect(cookingGain)
 
     kitchenSfxGain = ctx.createGain()
@@ -299,9 +327,15 @@ export function createRamenAudio() {
     ambienceBusGain.gain.value = Math.max(0.0001, AMBIENCE_BUS_CEILING * volumes.ambience)
     ambienceBusGain.connect(masterGain)
 
+    ambienceMuffleFilter = ctx.createBiquadFilter()
+    ambienceMuffleFilter.type = 'lowpass'
+    ambienceMuffleFilter.Q.value = 0.7
+    ambienceMuffleFilter.frequency.value = getIntroFilterTargetHz(introAudioMode)
+    ambienceMuffleFilter.connect(ambienceBusGain)
+
     ambienceGain = ctx.createGain()
     ambienceGain.gain.value = 0.112
-    ambienceGain.connect(ambienceBusGain)
+    ambienceGain.connect(ambienceMuffleFilter)
 
     companionsGain = ctx.createGain()
     companionsGain.gain.value = Math.max(0.0001, COMPANIONS_BUS_CEILING * volumes.companions)
@@ -741,6 +775,13 @@ export function createRamenAudio() {
 
       if (!isActivated) {
         isActivated = true
+        introMusicScale = getIntroMusicScale(introAudioMode)
+        if (ambienceMuffleFilter) {
+          ambienceMuffleFilter.frequency.setValueAtTime(
+            getIntroFilterTargetHz(introAudioMode),
+            ctx.currentTime
+          )
+        }
         rampGain(masterGain, getMasterTargetGain(), 0.35)
         rampGain(cookingGain, COOKING_BUS_CEILING * volumes.cooking, 0.05)
         rampGain(ambienceBusGain, AMBIENCE_BUS_CEILING * volumes.ambience, 0.05)
@@ -1143,10 +1184,18 @@ export function createRamenAudio() {
     }
   }
 
-  function playCompanionSfx(who) {
+  function playCompanionSfx(who, { interactive = false } = {}) {
     if (disposed || !enabled || !ctx || ctx.state !== 'running') return
-    const prox = computeProximityGain()
-    if (prox <= 0) return
+    let prox
+    if (interactive) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (nowMs - lastInteractiveCompanionAt < 350) return
+      lastInteractiveCompanionAt = nowMs
+      prox = Math.max(0.75, computeProximityGain())
+    } else {
+      prox = computeProximityGain()
+      if (prox <= 0) return
+    }
 
     if (who === 'luna') {
       playBufferOneShot(SFX_URLS.catMeowAdult, 0.22 * prox, 0.96, null, companionsGain)
@@ -1156,6 +1205,156 @@ export function createRamenAudio() {
       playBufferOneShot(SFX_URLS.catMeowKitten, 0.22 * prox, 1.02, null, companionsGain)
     } else if (who === 'shiba') {
       playBufferOneShot(SFX_URLS.dogBark, 0.24 * prox, 0.98 + Math.random() * 0.05, null, companionsGain)
+    }
+  }
+
+  function playDreamTransitionChime() {
+    if (disposed || !enabled || !ctx || !uiSfxGain || ctx.state !== 'running') return
+    const now = ctx.currentTime
+
+    // Soft warm bell-pad harmonic chord
+    const freqs = [523.25, 659.25, 783.99, 987.77]
+    for (let i = 0; i < freqs.length; i += 1) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      const onset = now + i * 0.045
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle'
+      osc.frequency.setValueAtTime(freqs[i], onset)
+      gain.gain.setValueAtTime(0.0001, onset)
+      gain.gain.linearRampToValueAtTime(0.032 / (1 + i * 0.22), onset + 0.09)
+      gain.gain.exponentialRampToValueAtTime(0.0001, onset + 1.35)
+      osc.connect(gain)
+      gain.connect(uiSfxGain)
+      osc.start(onset)
+      osc.stop(onset + 1.42)
+    }
+
+    // Filtered airy breath envelope
+    const breathSrc = ctx.createBufferSource()
+    breathSrc.buffer = getOrCreateNoiseBuffer(ctx)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.Q.value = 1.2
+    bp.frequency.setValueAtTime(780, now)
+    bp.frequency.exponentialRampToValueAtTime(320, now + 0.85)
+    const bGain = ctx.createGain()
+    bGain.gain.setValueAtTime(0.0001, now)
+    bGain.gain.linearRampToValueAtTime(0.048, now + 0.14)
+    bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.88)
+    breathSrc.connect(bp)
+    bp.connect(bGain)
+    bGain.connect(uiSfxGain)
+    breathSrc.start(now, Math.random() * 0.4, 0.92)
+  }
+
+  function setIntroAudioMode(mode) {
+    if (
+      mode !== 'bedroom' &&
+      mode !== 'shrink_close' &&
+      mode !== 'shrink_open' &&
+      mode !== 'shop'
+    ) {
+      return
+    }
+    if (introAudioMode === mode) return
+    introAudioMode = mode
+    introMusicScale = getIntroMusicScale(mode)
+
+    if (disposed || !ctx) return
+
+    if (mode === 'bedroom') {
+      rampFilterFreq(ambienceMuffleFilter, 680, 0.25)
+      updateEnvironmentGains(0.25)
+      if (musicGain && radioPlaying && enabled) {
+        rampGain(musicGain, getMusicTargetGain(), 0.25)
+      }
+    } else if (mode === 'shrink_close') {
+      rampFilterFreq(ambienceMuffleFilter, 320, 0.45)
+      updateEnvironmentGains(0.25)
+      if (musicGain && radioPlaying && enabled) {
+        rampGain(musicGain, getMusicTargetGain(), 0.35)
+      }
+      playDreamTransitionChime()
+    } else {
+      rampFilterFreq(ambienceMuffleFilter, 18000, 0.55)
+      updateEnvironmentGains(0.22)
+      if (musicGain && radioPlaying && enabled) {
+        rampGain(musicGain, getMusicTargetGain(), 0.65)
+      }
+    }
+  }
+
+  function playBowlInspectSfx() {
+    if (disposed || !enabled || !ctx || ctx.state !== 'running') return
+    const targetBus = kitchenSfxGain || uiSfxGain
+    if (!targetBus) return
+    const now = ctx.currentTime
+
+    // Warm broth simmer/sizzle burst
+    const src = ctx.createBufferSource()
+    src.buffer = getOrCreateNoiseBuffer(ctx)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.Q.value = 1.15
+    bp.frequency.setValueAtTime(1650, now)
+    bp.frequency.exponentialRampToValueAtTime(860, now + 0.38)
+    const nGain = ctx.createGain()
+    nGain.gain.setValueAtTime(0.0001, now)
+    nGain.gain.linearRampToValueAtTime(0.095, now + 0.045)
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42)
+    src.connect(bp)
+    bp.connect(nGain)
+    nGain.connect(targetBus)
+    src.start(now, Math.random() * 0.5, 0.44)
+
+    // Subtle warm ceramic bowl resonance
+    const osc = ctx.createOscillator()
+    const oGain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(640, now)
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.14)
+    oGain.gain.setValueAtTime(0.0001, now)
+    oGain.gain.linearRampToValueAtTime(0.028, now + 0.01)
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15)
+    osc.connect(oGain)
+    oGain.connect(targetBus)
+    osc.start(now)
+    osc.stop(now + 0.16)
+  }
+
+  function playDarumaSfx(eyeStage = 1) {
+    if (disposed || !enabled || !ctx || !uiSfxGain || ctx.state !== 'running') return
+    const now = ctx.currentTime
+
+    // Crisp wooden clack
+    const clackOsc = ctx.createOscillator()
+    const clackGain = ctx.createGain()
+    clackOsc.type = 'triangle'
+    clackOsc.frequency.setValueAtTime(420, now)
+    clackOsc.frequency.exponentialRampToValueAtTime(135, now + 0.045)
+    clackGain.gain.setValueAtTime(0.0001, now)
+    clackGain.gain.linearRampToValueAtTime(0.09, now + 0.004)
+    clackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055)
+    clackOsc.connect(clackGain)
+    clackGain.connect(uiSfxGain)
+    clackOsc.start(now)
+    clackOsc.stop(now + 0.065)
+
+    // Warm chime (resolved fifth when both eyes painted)
+    const chimeNotes = eyeStage === 2 ? [783.99, 1174.66] : eyeStage === 1 ? [783.99] : [587.33]
+    for (let i = 0; i < chimeNotes.length; i += 1) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      const onset = now + 0.02 + i * 0.065
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(chimeNotes[i], onset)
+      gain.gain.setValueAtTime(0.0001, onset)
+      gain.gain.linearRampToValueAtTime(0.05, onset + 0.014)
+      gain.gain.exponentialRampToValueAtTime(0.0001, onset + 0.62)
+      osc.connect(gain)
+      gain.connect(uiSfxGain)
+      osc.start(onset)
+      osc.stop(onset + 0.66)
     }
   }
 
@@ -1391,6 +1590,7 @@ export function createRamenAudio() {
       simmerGain,
       kitchenSfxGain,
       ambienceBusGain,
+      ambienceMuffleFilter,
       ambienceGain,
       companionsGain,
       uiSfxGain,
@@ -1414,6 +1614,7 @@ export function createRamenAudio() {
     simmerGain = null
     kitchenSfxGain = null
     ambienceBusGain = null
+    ambienceMuffleFilter = null
     ambienceGain = null
     companionsGain = null
     uiSfxGain = null
@@ -1442,6 +1643,10 @@ export function createRamenAudio() {
     playChefEvent,
     setChefStirring,
     setSceneProgress,
+    setIntroAudioMode,
+    playDreamTransitionChime,
+    playBowlInspectSfx,
+    playDarumaSfx,
     playCompanionSfx,
     playIntroFootstep,
     playLaptopClose,

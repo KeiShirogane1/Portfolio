@@ -143,6 +143,7 @@ export default memo(function CameraRig({
   pointerParallaxRef,
   headLookTargetRef,
   headLookKeysRef,
+  fastPanningRef,
   introPhase = 'shelf_ready',
   introResetNonce = 0,
   bedroomLightScaleRef,
@@ -158,7 +159,10 @@ export default memo(function CameraRig({
   onIntroFootstep,
   onIntroLaptopClose,
   onApproachingRamenShop,
+  onApproachingShopPrewarm,
   onShrinkHalfway,
+  onShrinkReflectorReady,
+  onDreamTransitionStage,
 }) {
   const initializedRef = useRef(false)
   const lookCurrentRef = useRef(new THREE.Vector3(0.04, 1.46, -0.35))
@@ -176,6 +180,9 @@ export default memo(function CameraRig({
   const lidCloseSfxFiredRef = useRef(false)
   const approachedReportedRef = useRef(false)
   const shrinkHalfReportedRef = useRef(false)
+  const shrinkCloseStageSentRef = useRef(false)
+  const shrinkPrewarmSentRef = useRef(false)
+  const shrinkReflectorSentRef = useRef(false)
 
   const snapToSeatedBedroom = (state) => {
     currentProgressRef.current = 0
@@ -245,9 +252,13 @@ export default memo(function CameraRig({
 
       if (introPhase === 'loading' || introPhase === 'intro_blink') {
         shrinkHalfReportedRef.current = false
+        shrinkCloseStageSentRef.current = false
+        shrinkPrewarmSentRef.current = false
+        shrinkReflectorSentRef.current = false
         lidCloseSfxFiredRef.current = false
         approachedReportedRef.current = false
         footstepIdxRef.current = 0
+        if (fastPanningRef) fastPanningRef.current = false
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
         if (bedroomWrapperRef?.current) bedroomWrapperRef.current.visible = true
         if (introWallGroupRef?.current) introWallGroupRef.current.visible = true
@@ -256,29 +267,38 @@ export default memo(function CameraRig({
         snapToSeatedBedroom(state)
         onEyelidClosure?.(1)
       } else if (introPhase === 'intro_seated') {
+        if (fastPanningRef) fastPanningRef.current = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
         if (laptopLookoutRef) laptopLookoutRef.current = false
         onEyelidClosure?.(0)
       } else if (introPhase === 'intro_lid_close') {
+        if (fastPanningRef) fastPanningRef.current = false
         lidCloseSfxFiredRef.current = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
         if (laptopLookoutRef) laptopLookoutRef.current = false
         onEyelidClosure?.(0)
       } else if (introPhase === 'intro_walk') {
+        if (fastPanningRef) fastPanningRef.current = false
         footstepIdxRef.current = 0
         approachedReportedRef.current = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
         if (laptopLookoutRef) laptopLookoutRef.current = false
         onEyelidClosure?.(0)
       } else if (introPhase === 'intro_gaze') {
+        if (fastPanningRef) fastPanningRef.current = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
         if (laptopLookoutRef) laptopLookoutRef.current = false
         onEyelidClosure?.(0)
       } else if (introPhase === 'intro_shrink') {
         shrinkHalfReportedRef.current = false
+        shrinkCloseStageSentRef.current = false
+        shrinkPrewarmSentRef.current = false
+        shrinkReflectorSentRef.current = false
+        if (fastPanningRef) fastPanningRef.current = false
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
       } else if (introPhase === 'shelf_ready') {
         onEyelidClosure?.(0)
+        if (fastPanningRef) fastPanningRef.current = false
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
         if (introWallGroupRef?.current) introWallGroupRef.current.visible = false
         if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
@@ -505,7 +525,7 @@ export default memo(function CameraRig({
       return
     }
 
-    // Beat 6: Stand facing shelf, close eyes smoothly, swap to unobstructed full-scale ramen shop at u=0.50, reopen (1.20s)
+    // Beat 6: Stand facing shelf, close eyes smoothly, prewarm shop at u=0.44, swap at u=0.50, enable fast reflector at u=0.54 (1.20s)
     if (introPhase === 'intro_shrink') {
       phaseElapsedRef.current += introDt
       const u = THREE.MathUtils.clamp(phaseElapsedRef.current / TIMINGS.shrink, 0, 1)
@@ -513,6 +533,16 @@ export default memo(function CameraRig({
       const isMobile = Boolean(framing?.isMobile)
       const gazeEnd = isMobile ? GAZE_END_POS_MOBILE : GAZE_END_POS
       const shrinkEnd = isMobile ? SHRINK_END_POS_MOBILE : SHRINK_END_POS
+
+      if (u >= 0.02 && !shrinkCloseStageSentRef.current) {
+        shrinkCloseStageSentRef.current = true
+        onDreamTransitionStage?.('shrink_close')
+      }
+
+      if (u >= 0.44 && !shrinkPrewarmSentRef.current) {
+        shrinkPrewarmSentRef.current = true
+        onApproachingShopPrewarm?.()
+      }
 
       if (u < 0.50) {
         const subU = smoothstep01(u / 0.50)
@@ -552,7 +582,17 @@ export default memo(function CameraRig({
             laptopLookoutRef.current = true
           }
           snapToShelfProgress(state, 0)
+          onDreamTransitionStage?.('shrink_open')
           onShrinkHalfway?.()
+        }
+        if (u >= 0.54) {
+          if (!shrinkReflectorSentRef.current) {
+            shrinkReflectorSentRef.current = true
+            onShrinkReflectorReady?.()
+          }
+          if (fastPanningRef) {
+            fastPanningRef.current = u < 0.72
+          }
         }
         const openU =
           u <= 0.52 ? 1 : u >= 0.90 ? 0 : 1 - smoothstep01((u - 0.52) / (0.90 - 0.52))
@@ -561,6 +601,7 @@ export default memo(function CameraRig({
 
       if (u >= 1 && !phaseAdvancedRef.current) {
         phaseAdvancedRef.current = true
+        if (fastPanningRef) fastPanningRef.current = false
         onIntroPhaseChange?.('shelf_ready')
       }
       return
@@ -627,11 +668,24 @@ export default memo(function CameraRig({
     const targetPitch = headAllowed ? headLookTargetRef?.current?.pitch ?? 0 : 0
     const headDamp = reducedMotion ? 0.04 : menuOpen ? 0.05 : 0.16
 
+    const prevYaw = headLookCurrentRef.current.yaw
+    const prevPitch = headLookCurrentRef.current.pitch
     easing.damp(headLookCurrentRef.current, 'yaw', targetYaw, headDamp, dt)
     easing.damp(headLookCurrentRef.current, 'pitch', targetPitch, headDamp, dt)
 
     const yaw = headLookCurrentRef.current.yaw
     const pitch = headLookCurrentRef.current.pitch
+    const invDt = 1 / Math.max(dt, 1 / 120)
+    const yawVel = (yaw - prevYaw) * invDt
+    const pitchVel = (pitch - prevPitch) * invDt
+    if (fastPanningRef) {
+      fastPanningRef.current = Boolean(
+        headAllowed &&
+          (Math.abs(yawVel) + Math.abs(pitchVel) > 0.35 ||
+            Math.abs(targetYaw - yaw) > 0.04 ||
+            Math.abs(targetPitch - pitch) > 0.04)
+      )
+    }
 
     if (Math.abs(yaw) > 1e-4 || Math.abs(pitch) > 1e-4) {
       SCRATCH_HEAD_FWD.subVectors(lookCurrentRef.current, state.camera.position)

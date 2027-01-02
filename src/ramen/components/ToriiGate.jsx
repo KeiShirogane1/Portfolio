@@ -82,6 +82,8 @@ function mergeTransformedGeometries(parts) {
   const scaleVec = new THREE.Vector3(1, 1, 1)
 
   const hasNonIndexed = parts.some((p) => !p.geo.index)
+  const useColor = parts.some((p) => Boolean(p.color))
+  const vColor = new THREE.Color()
   const prepared = []
 
   for (let i = 0; i < parts.length; i += 1) {
@@ -101,6 +103,18 @@ function mergeTransformedGeometries(parts) {
     }
     mat4.compose(posVec, quat, scaleVec)
     g.applyMatrix4(mat4)
+    if (useColor) {
+      vColor.set(p.color || '#ffffff')
+      const count = g.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const b3 = v * 3
+        colors[b3] = vColor.r
+        colors[b3 + 1] = vColor.g
+        colors[b3 + 2] = vColor.b
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    }
     prepared.push(g)
   }
 
@@ -115,13 +129,25 @@ function ToriiGate({ textures }) {
   const rootRef = useRef(null)
 
   const assets = useMemo(() => {
-    // Twin tapered vermilion pillars (y in [0.16, 3.03] -> height 2.87)
+    // Twin tapered vermilion pillars + upper vermilion beams & kasagi (merged into 1 draw)
     const pillarGeo = new THREE.CylinderGeometry(0.045, 0.052, 2.87, 20)
-    const pillarsMergedGeo = mergeTransformedGeometries([
+    const nukiGeo = new THREE.BoxGeometry(3.12, 0.068, 0.05)
+    const gakuzukaPostGeo = new THREE.BoxGeometry(0.075, 0.26, 0.048)
+    const shimakiGeo = new THREE.BoxGeometry(3.2, 0.07, 0.09)
+    const kasagiGeo = createSweptKasagiGeometry(1.7, 0.046, 0.114, 0, true)
+    const allVermilionMergedGeo = mergeTransformedGeometries([
       { geo: pillarGeo, pos: [PILLAR_X[0], 1.595, 0] },
       { geo: pillarGeo, pos: [PILLAR_X[1], 1.595, 0] },
+      { geo: nukiGeo, pos: [0, 2.77, 0] },
+      { geo: gakuzukaPostGeo, pos: [0, 2.9, -0.008] },
+      { geo: shimakiGeo, pos: [0, 3.03, 0] },
+      { geo: kasagiGeo, pos: [0, 3.065, 0] },
     ])
     pillarGeo.dispose()
+    nukiGeo.dispose()
+    gakuzukaPostGeo.dispose()
+    shimakiGeo.dispose()
+    kasagiGeo.dispose()
 
     // Dark stone kamebara base plinth & beveled collar (merged across both pillars)
     const plinthGeo = createBeveledStoneBaseGeometry(0.16, 0.11, 0.16)
@@ -142,48 +168,29 @@ function ToriiGate({ textures }) {
     ])
     shadowGeo.dispose()
 
-    // Upper vermilion beams & kasagi (merged)
-    const nukiGeo = new THREE.BoxGeometry(3.12, 0.068, 0.05)
-    const gakuzukaPostGeo = new THREE.BoxGeometry(0.075, 0.26, 0.048)
-    const shimakiGeo = new THREE.BoxGeometry(3.2, 0.07, 0.09)
-    const kasagiGeo = createSweptKasagiGeometry(1.7, 0.046, 0.114, 0, true)
-    const upperVermilionMergedGeo = mergeTransformedGeometries([
-      { geo: nukiGeo, pos: [0, 2.77, 0] },
-      { geo: gakuzukaPostGeo, pos: [0, 2.9, -0.008] },
-      { geo: shimakiGeo, pos: [0, 3.03, 0] },
-      { geo: kasagiGeo, pos: [0, 3.065, 0] },
-    ])
-    nukiGeo.dispose()
-    gakuzukaPostGeo.dispose()
-    shimakiGeo.dispose()
-    kasagiGeo.dispose()
-
-    // Charcoal iron rings, kusabi wedges & kasagi cap (merged)
+    // Charcoal iron rings, kusabi wedges, kasagi cap, central plaque frame & brass tip caps (merged 2 -> 1 draw)
     const ringBandGeo = new THREE.CylinderGeometry(0.055, 0.056, 0.022, 20)
     const kusabiGeo = new THREE.BoxGeometry(0.145, 0.032, 0.064)
     const kasagiCapGeo = createSweptKasagiGeometry(1.72, 0.022, 0.13, 0.045, false)
+    const plaqueFrameGeo = new THREE.BoxGeometry(0.26, 0.21, 0.04)
+    const tipCapGeo = new THREE.BoxGeometry(0.014, 0.048, 0.118)
     const charcoalMergedGeo = mergeTransformedGeometries([
-      { geo: ringBandGeo, pos: [PILLAR_X[0], 0.174, 0] },
-      { geo: ringBandGeo, pos: [PILLAR_X[1], 0.174, 0] },
-      { geo: kusabiGeo, pos: [PILLAR_X[0], 2.79, 0] },
-      { geo: kusabiGeo, pos: [PILLAR_X[1], 2.79, 0] },
-      { geo: kasagiCapGeo, pos: [0, 3.065, 0] },
+      { geo: ringBandGeo, pos: [PILLAR_X[0], 0.174, 0], color: '#232124' },
+      { geo: ringBandGeo, pos: [PILLAR_X[1], 0.174, 0], color: '#232124' },
+      { geo: kusabiGeo, pos: [PILLAR_X[0], 2.79, 0], color: '#232124' },
+      { geo: kusabiGeo, pos: [PILLAR_X[1], 2.79, 0], color: '#232124' },
+      { geo: kasagiCapGeo, pos: [0, 3.065, 0], color: '#232124' },
+      { geo: plaqueFrameGeo, pos: [0, 2.91, 0.005], color: '#1A1412' },
+      { geo: tipCapGeo, pos: [-1.718, 3.16, 0], rot: [0, 0, 0.14], color: '#C79B46' },
+      { geo: tipCapGeo, pos: [1.718, 3.16, 0], rot: [0, 0, -0.14], color: '#C79B46' },
     ])
     ringBandGeo.dispose()
     kusabiGeo.dispose()
     kasagiCapGeo.dispose()
-
-    // Plaque frame & face
-    const plaqueFrameGeo = new THREE.BoxGeometry(0.26, 0.21, 0.04)
-    const plaqueFaceGeo = new THREE.PlaneGeometry(0.224, 0.174)
-
-    // Brass tip caps (merged)
-    const tipCapGeo = new THREE.BoxGeometry(0.014, 0.048, 0.118)
-    const tipCapsMergedGeo = mergeTransformedGeometries([
-      { geo: tipCapGeo, pos: [-1.718, 3.16, 0], rot: [0, 0, 0.14] },
-      { geo: tipCapGeo, pos: [1.718, 3.16, 0], rot: [0, 0, -0.14] },
-    ])
+    plaqueFrameGeo.dispose()
     tipCapGeo.dispose()
+
+    const plaqueFaceGeo = new THREE.PlaneGeometry(0.224, 0.174)
 
     const toriiHasRough = Boolean(textures?.toriiWood?.roughnessMap)
     const vermilionMat = new THREE.MeshStandardMaterial({
@@ -208,11 +215,12 @@ function ToriiGate({ textures }) {
     })
 
     const charcoalCapMat = new THREE.MeshStandardMaterial({
-      color: '#232124',
+      color: '#ffffff',
+      vertexColors: true,
       normalMap: textures?.toriiWood?.normalMap || null,
       normalScale: TORII_NORMAL_SCALE,
-      roughness: 0.64,
-      metalness: 0.12,
+      roughness: 0.54,
+      metalness: 0.24,
     })
 
     const lacquerMat = new THREE.MeshStandardMaterial({
@@ -246,14 +254,11 @@ function ToriiGate({ textures }) {
     })
 
     return {
-      pillarsMergedGeo,
+      allVermilionMergedGeo,
       stoneBasesMergedGeo,
       shadowsMergedGeo,
-      upperVermilionMergedGeo,
       charcoalMergedGeo,
-      plaqueFrameGeo,
       plaqueFaceGeo,
-      tipCapsMergedGeo,
       vermilionMat,
       stoneBaseMat,
       charcoalCapMat,
@@ -266,14 +271,11 @@ function ToriiGate({ textures }) {
 
   useEffect(() => {
     return () => {
-      assets.pillarsMergedGeo.dispose()
+      assets.allVermilionMergedGeo.dispose()
       assets.stoneBasesMergedGeo.dispose()
       assets.shadowsMergedGeo.dispose()
-      assets.upperVermilionMergedGeo.dispose()
       assets.charcoalMergedGeo.dispose()
-      assets.plaqueFrameGeo.dispose()
       assets.plaqueFaceGeo.dispose()
-      assets.tipCapsMergedGeo.dispose()
       assets.vermilionMat.dispose()
       assets.stoneBaseMat.dispose()
       assets.charcoalCapMat.dispose()
@@ -304,37 +306,21 @@ function ToriiGate({ textures }) {
       {/* Dark iron collar rings, kusabi wedges & kasagi charcoal cap */}
       <mesh geometry={assets.charcoalMergedGeo} material={assets.charcoalCapMat} receiveShadow />
 
-      {/* Twin vermilion tapered pillars */}
+      {/* Merged vermilion pillars & upper beams (2 -> 1 draw, castShadow pruned behind shop spotlight) */}
       <mesh
-        geometry={assets.pillarsMergedGeo}
-        material={assets.vermilionMat}
-        castShadow
-        receiveShadow
-      />
-
-      {/* Upper vermilion beams (nuki, gakuzuka strut, shimaki & swept kasagi) */}
-      <mesh
-        geometry={assets.upperVermilionMergedGeo}
+        geometry={assets.allVermilionMergedGeo}
         material={assets.vermilionMat}
         receiveShadow
       />
 
-      {/* Central Plaque ("白銀") at y = 2.91 */}
+      {/* Central Plaque ("白銀") face at y = 2.91 (frame & brass tip caps merged into charcoalMergedGeo) */}
       <group position={[0, 2.91, 0.005]} name="ToriiGakuzukaPlaque">
-        <mesh
-          geometry={assets.plaqueFrameGeo}
-          material={assets.lacquerMat}
-          receiveShadow
-        />
         <mesh
           geometry={assets.plaqueFaceGeo}
           material={assets.plaqueFaceMat}
           position={[0, 0, 0.021]}
         />
       </group>
-
-      {/* Kiguchikanagu subtle brass end-caps on upturned wing tips */}
-      <mesh geometry={assets.tipCapsMergedGeo} material={assets.brassTrimMat} />
     </group>
   )
 }

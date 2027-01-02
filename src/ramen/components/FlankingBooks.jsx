@@ -1,15 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { LEFT_BOOKS, RIGHT_BOOKS } from '../constants.js'
+import { getBookSpineUvRect } from '../textures.js'
 
 const ALL_BOOKS = [...LEFT_BOOKS, ...RIGHT_BOOKS]
 const COVER_BOARD_COUNT = ALL_BOOKS.length * 2
-const PAGE_BLOCK_COUNT = ALL_BOOKS.length
 const HEADBAND_COUNT = ALL_BOOKS.length * 2
-const CORNER_CAP_COUNT = ALL_BOOKS.length * 4
-const SPINE_RIB_COUNT = ALL_BOOKS.length * 2
+const COVER_AND_BAND_COUNT = COVER_BOARD_COUNT + HEADBAND_COUNT
+const PAGE_BLOCK_COUNT = ALL_BOOKS.length
 const CONTACT_SHADOW_COUNT = ALL_BOOKS.length
-const BOOKEND_PART_COUNT = 4
 
 const SCRATCH_OBJ = new THREE.Object3D()
 const SCRATCH_COLOR = new THREE.Color()
@@ -28,44 +28,94 @@ function FlankingBooks({ textures }) {
   const rootRef = useRef(null)
   const coverBoardsRef = useRef(null)
   const pageBlocksRef = useRef(null)
-  const headbandsRef = useRef(null)
-  const cornerCapRef = useRef(null)
-  const spineRibRef = useRef(null)
   const contactShadowRef = useRef(null)
-  const bookendRef = useRef(null)
-  const spineMeshRefs = useRef([])
+  const spineMeshRef = useRef(null)
 
   const bookGeometries = useMemo(() => {
     const spineGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true, -Math.PI / 2, Math.PI)
     const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1)
     const unitPlaneGeo = new THREE.PlaneGeometry(1, 1)
 
-    // Instanced metallic hardware geometries & materials
-    const cornerCapGeo = new THREE.BoxGeometry(1, 1, 1)
-    const spineRibGeo = new THREE.CylinderGeometry(0.506, 0.506, 0.018, 12, 1, true, -Math.PI / 2, Math.PI)
+    // Merge all metallic corner caps, spine foil ribs & outer shelf bookends into 1 static vertex-colored mesh (3 -> 1 draw)
+    const baseCapGeo = new THREE.BoxGeometry(1, 1, 1)
+    const baseRibGeo = new THREE.CylinderGeometry(0.506, 0.506, 0.018, 12, 1, true, -Math.PI / 2, Math.PI)
+    const metalParts = []
+    const mat4 = new THREE.Matrix4()
+    const quat = new THREE.Quaternion()
+    const posVec = new THREE.Vector3()
+    const scaleVec = new THREE.Vector3()
+    const pushMetalPart = (baseGeo, px, py, pz, sx, sy, sz, hex) => {
+      const g = baseGeo.clone()
+      posVec.set(px, py, pz)
+      scaleVec.set(sx, sy, sz)
+      mat4.compose(posVec, quat, scaleVec)
+      g.applyMatrix4(mat4)
+      SCRATCH_COLOR.set(hex)
+      const count = g.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const b = v * 3
+        colors[b] = SCRATCH_COLOR.r
+        colors[b + 1] = SCRATCH_COLOR.g
+        colors[b + 2] = SCRATCH_COLOR.b
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+      metalParts.push(g)
+    }
+
+    for (let i = 0; i < ALL_BOOKS.length; i += 1) {
+      const book = ALL_BOOKS[i]
+      const W = book.width
+      const H = book.height
+      const spineBulge = Math.min(0.052, W * 0.13)
+      const boardThickness = 0.016
+      const frontZ = getBookFrontZ(book)
+      const spineJoinZ = frontZ - spineBulge
+      const foilTint = book.lightText ? book.accent : '#b9893d'
+      const capTint = i % 2 === 0 ? '#c99b4a' : '#b2833a'
+      const boardXs = [book.x - W / 2 + boardThickness / 2, book.x + W / 2 - boardThickness / 2]
+      const capYs = [H - 0.018, 0.018]
+      for (let bx = 0; bx < boardXs.length; bx += 1) {
+        for (let by = 0; by < capYs.length; by += 1) {
+          pushMetalPart(baseCapGeo, boardXs[bx], capYs[by], spineJoinZ - 0.008, boardThickness + 0.005, 0.036, 0.034, capTint)
+        }
+      }
+      const ribYs = [H - 0.165, 0.225]
+      for (let ry = 0; ry < ribYs.length; ry += 1) {
+        pushMetalPart(baseRibGeo, book.x, ribYs[ry], spineJoinZ, W * 1.005, 1, spineBulge * 2.02, foilTint)
+      }
+    }
+
+    const leftOuter = LEFT_BOOKS[0]
+    const leftZ = getBookFrontZ(leftOuter) - leftOuter.depth * 0.45
+    const leftEdgeX = leftOuter.x - leftOuter.width / 2
+    const rightOuter = RIGHT_BOOKS[RIGHT_BOOKS.length - 1]
+    const rightZ = getBookFrontZ(rightOuter) - rightOuter.depth * 0.45
+    const rightEdgeX = rightOuter.x + rightOuter.width / 2
+    pushMetalPart(baseCapGeo, leftEdgeX - 0.022, 0.26, leftZ, 0.026, 0.52, 0.42, '#272321')
+    pushMetalPart(baseCapGeo, leftEdgeX - 0.11, 0.012, leftZ, 0.18, 0.024, 0.42, '#8f6b32')
+    pushMetalPart(baseCapGeo, rightEdgeX + 0.022, 0.26, rightZ, 0.026, 0.52, 0.42, '#272321')
+    pushMetalPart(baseCapGeo, rightEdgeX + 0.11, 0.012, rightZ, 0.18, 0.024, 0.42, '#8f6b32')
+
+    const mergedMetalGeo = mergeGeometries(metalParts, false)
+    metalParts.forEach((g) => g.dispose())
+    baseCapGeo.dispose()
+    baseRibGeo.dispose()
+
     const foilMetalMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      roughness: 0.30,
-      metalness: 0.84,
+      vertexColors: true,
+      roughness: 0.34,
+      metalness: 0.80,
       side: THREE.DoubleSide,
-    })
-
-    const bookendGeo = new THREE.BoxGeometry(1, 1, 1)
-    const bookendMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.44,
-      metalness: 0.68,
     })
 
     return {
       spineGeo,
       unitBoxGeo,
       unitPlaneGeo,
-      cornerCapGeo,
-      spineRibGeo,
+      mergedMetalGeo,
       foilMetalMat,
-      bookendGeo,
-      bookendMat,
     }
   }, [])
 
@@ -89,12 +139,6 @@ function FlankingBooks({ textures }) {
       metalness: 0.01,
     })
 
-    const headbandMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.78,
-      metalness: 0.04,
-    })
-
     const contactShadowMat = new THREE.MeshBasicMaterial({
       map: textures?.contactShadow || null,
       transparent: true,
@@ -104,76 +148,59 @@ function FlankingBooks({ textures }) {
       polygonOffsetFactor: -1,
     })
 
-    return { coverBoardMat, pageBlockMat, headbandMat, contactShadowMat }
+    return { coverBoardMat, pageBlockMat, contactShadowMat }
   }, [textures, hasClothRoughness])
 
-  const spineBatches = useMemo(() => {
-    const atlases = textures?.bookSpineAtlases || []
-    const layout = textures?.bookSpineAtlasLayout || []
-    const bucketCount = Math.max(1, atlases.length)
-    const buckets = Array.from({ length: bucketCount }, () => [])
+  const spineBatch = useMemo(() => {
+    const atlasTex = textures?.bookSpineAtlases?.[0] || null
+    const getRect = textures?.getBookSpineUvRect || getBookSpineUvRect
 
-    for (let i = 0; i < ALL_BOOKS.length; i += 1) {
-      const book = ALL_BOOKS[i]
-      const slot = layout[book.spineIndex]
-      const atlasIdx = slot && slot.atlasIndex < bucketCount ? slot.atlasIndex : 0
-      buckets[atlasIdx].push({ book, slot })
+    const geo = bookGeometries.spineGeo.clone()
+    const uvRectData = new Float32Array(ALL_BOOKS.length * 4)
+    for (let k = 0; k < ALL_BOOKS.length; k += 1) {
+      const slot = getRect(ALL_BOOKS[k].spineIndex)
+      const base = k * 4
+      if (slot) {
+        uvRectData[base] = slot.uOffset
+        uvRectData[base + 1] = slot.vOffset
+        uvRectData[base + 2] = slot.uScale
+        uvRectData[base + 3] = slot.vScale
+      } else {
+        uvRectData[base] = 0
+        uvRectData[base + 1] = 0
+        uvRectData[base + 2] = 1
+        uvRectData[base + 3] = 1
+      }
+    }
+    geo.setAttribute('instanceUvRect', new THREE.InstancedBufferAttribute(uvRectData, 4))
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: atlasTex,
+      normalMap: textures?.clothNormal || null,
+      normalScale: SPINE_NORMAL_SCALE,
+      roughnessMap: textures?.clothRoughness || null,
+      roughness: hasClothRoughness ? 1.0 : 0.68,
+      metalness: 0.04,
+    })
+    mat.customProgramCacheKey = () => 'book-spine-atlas-instanced-v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <uv_pars_vertex>',
+          'attribute vec4 instanceUvRect;\n#include <uv_pars_vertex>'
+        )
+        .replace(
+          '#include <uv_vertex>',
+          '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = instanceUvRect.xy + vMapUv * instanceUvRect.zw;\n#endif'
+        )
     }
 
-    const batches = []
-    for (let atlasIdx = 0; atlasIdx < buckets.length; atlasIdx += 1) {
-      const items = buckets[atlasIdx]
-      if (items.length === 0) continue
-
-      const geo = bookGeometries.spineGeo.clone()
-      const uvRectData = new Float32Array(items.length * 4)
-      for (let k = 0; k < items.length; k += 1) {
-        const slot = items[k].slot
-        const base = k * 4
-        if (slot) {
-          uvRectData[base] = slot.uOffset
-          uvRectData[base + 1] = slot.vOffset
-          uvRectData[base + 2] = slot.uScale
-          uvRectData[base + 3] = slot.vScale
-        } else {
-          uvRectData[base] = 0
-          uvRectData[base + 1] = 0
-          uvRectData[base + 2] = 1
-          uvRectData[base + 3] = 1
-        }
-      }
-      geo.setAttribute('instanceUvRect', new THREE.InstancedBufferAttribute(uvRectData, 4))
-
-      const mat = new THREE.MeshStandardMaterial({
-        map: atlases[atlasIdx] || null,
-        normalMap: textures?.clothNormal || null,
-        normalScale: SPINE_NORMAL_SCALE,
-        roughnessMap: textures?.clothRoughness || null,
-        roughness: hasClothRoughness ? 1.0 : 0.68,
-        metalness: 0.04,
-      })
-      mat.customProgramCacheKey = () => 'book-spine-atlas-instanced-v1'
-      mat.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader
-          .replace(
-            '#include <uv_pars_vertex>',
-            'attribute vec4 instanceUvRect;\n#include <uv_pars_vertex>'
-          )
-          .replace(
-            '#include <uv_vertex>',
-            '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = instanceUvRect.xy + vMapUv * instanceUvRect.zw;\n#endif'
-          )
-      }
-
-      batches.push({
-        key: `BookSpinesAtlas_${atlasIdx}`,
-        geo,
-        mat,
-        items,
-      })
+    return {
+      key: 'BookSpinesAtlas_0',
+      geo,
+      mat,
+      count: ALL_BOOKS.length,
     }
-
-    return batches
   }, [bookGeometries.spineGeo, textures, hasClothRoughness])
 
   useEffect(() => {
@@ -181,11 +208,8 @@ function FlankingBooks({ textures }) {
       bookGeometries.spineGeo.dispose()
       bookGeometries.unitBoxGeo.dispose()
       bookGeometries.unitPlaneGeo.dispose()
-      bookGeometries.cornerCapGeo.dispose()
-      bookGeometries.spineRibGeo.dispose()
+      bookGeometries.mergedMetalGeo.dispose()
       bookGeometries.foilMetalMat.dispose()
-      bookGeometries.bookendGeo.dispose()
-      bookGeometries.bookendMat.dispose()
     }
   }, [bookGeometries])
 
@@ -193,34 +217,26 @@ function FlankingBooks({ textures }) {
     return () => {
       instancedMaterials.coverBoardMat.dispose()
       instancedMaterials.pageBlockMat.dispose()
-      instancedMaterials.headbandMat.dispose()
       instancedMaterials.contactShadowMat.dispose()
     }
   }, [instancedMaterials])
 
   useEffect(() => {
     return () => {
-      for (const batch of spineBatches) {
-        batch.geo.dispose()
-        batch.mat.dispose()
-      }
+      spineBatch.geo.dispose()
+      spineBatch.mat.dispose()
     }
-  }, [spineBatches])
+  }, [spineBatch])
 
-  // Populate instanced cover boards, page blocks, headbands, corner guards, spine ribs & contact shadows
+  // Populate instanced cover boards (+ merged headbands), page blocks & contact shadows
   useEffect(() => {
     const boardMesh = coverBoardsRef.current
     const pageMesh = pageBlocksRef.current
-    const bandMesh = headbandsRef.current
-    const capMesh = cornerCapRef.current
-    const ribMesh = spineRibRef.current
     const shadowMesh = contactShadowRef.current
-    if (!boardMesh || !pageMesh || !bandMesh || !capMesh || !ribMesh || !shadowMesh) return
+    if (!boardMesh || !pageMesh || !shadowMesh) return
 
     let boardIdx = 0
-    let bandIdx = 0
-    let capIdx = 0
-    let ribIdx = 0
+    let bandIdx = COVER_BOARD_COUNT
 
     for (let i = 0; i < ALL_BOOKS.length; i += 1) {
       const book = ALL_BOOKS[i]
@@ -238,9 +254,6 @@ function FlankingBooks({ textures }) {
       const pageH = H - 0.04
       const pageD = boardDepth - 0.02
       const pageCenterZ = spineJoinZ - pageD / 2
-
-      const foilTint = book.lightText ? book.accent : '#b9893d'
-      const capTint = i % 2 === 0 ? '#c99b4a' : '#b2833a'
 
       const boardXs = [
         book.x - W / 2 + boardThickness / 2,
@@ -266,46 +279,17 @@ function FlankingBooks({ textures }) {
       SCRATCH_OBJ.updateMatrix()
       pageMesh.setMatrixAt(i, SCRATCH_OBJ.matrix)
 
-      // 2 woven cloth headbands per book (crown & foot)
+      // 2 woven cloth headbands per book (crown & foot) merged into coverBoardsRef
       const bandYs = [H - 0.015, 0.015]
       for (let by = 0; by < bandYs.length; by += 1) {
         SCRATCH_OBJ.position.set(book.x, bandYs[by], spineJoinZ - 0.012)
         SCRATCH_OBJ.rotation.set(0, 0, 0)
         SCRATCH_OBJ.scale.set(pageW - 0.004, 0.014, 0.024)
         SCRATCH_OBJ.updateMatrix()
-        bandMesh.setMatrixAt(bandIdx, SCRATCH_OBJ.matrix)
+        boardMesh.setMatrixAt(bandIdx, SCRATCH_OBJ.matrix)
         SCRATCH_COLOR.set(book.accent)
-        bandMesh.setColorAt(bandIdx, SCRATCH_COLOR)
+        boardMesh.setColorAt(bandIdx, SCRATCH_COLOR)
         bandIdx += 1
-      }
-
-      // 4 front-edge brass corner caps per book (top/bottom x left/right)
-      const capYs = [H - 0.018, 0.018]
-
-      for (let bx = 0; bx < boardXs.length; bx += 1) {
-        for (let by = 0; by < capYs.length; by += 1) {
-          SCRATCH_OBJ.position.set(boardXs[bx], capYs[by], spineJoinZ - 0.008)
-          SCRATCH_OBJ.rotation.set(0, 0, 0)
-          SCRATCH_OBJ.scale.set(boardThickness + 0.005, 0.036, 0.034)
-          SCRATCH_OBJ.updateMatrix()
-          capMesh.setMatrixAt(capIdx, SCRATCH_OBJ.matrix)
-          SCRATCH_COLOR.set(capTint)
-          capMesh.setColorAt(capIdx, SCRATCH_COLOR)
-          capIdx += 1
-        }
-      }
-
-      // 2 raised metallic foil spine rib bands per book (crown & foot bands)
-      const ribYs = [H - 0.165, 0.225]
-      for (let ry = 0; ry < ribYs.length; ry += 1) {
-        SCRATCH_OBJ.position.set(book.x, ribYs[ry], spineJoinZ)
-        SCRATCH_OBJ.rotation.set(0, 0, 0)
-        SCRATCH_OBJ.scale.set(W * 1.005, 1, spineBulge * 2.02)
-        SCRATCH_OBJ.updateMatrix()
-        ribMesh.setMatrixAt(ribIdx, SCRATCH_OBJ.matrix)
-        SCRATCH_COLOR.set(foilTint)
-        ribMesh.setColorAt(ribIdx, SCRATCH_COLOR)
-        ribIdx += 1
       }
 
       // 1 baked shelf contact shadow per book
@@ -319,75 +303,29 @@ function FlankingBooks({ textures }) {
     boardMesh.instanceMatrix.needsUpdate = true
     if (boardMesh.instanceColor) boardMesh.instanceColor.needsUpdate = true
     pageMesh.instanceMatrix.needsUpdate = true
-    bandMesh.instanceMatrix.needsUpdate = true
-    if (bandMesh.instanceColor) bandMesh.instanceColor.needsUpdate = true
-    capMesh.instanceMatrix.needsUpdate = true
-    if (capMesh.instanceColor) capMesh.instanceColor.needsUpdate = true
-    ribMesh.instanceMatrix.needsUpdate = true
-    if (ribMesh.instanceColor) ribMesh.instanceColor.needsUpdate = true
     shadowMesh.instanceMatrix.needsUpdate = true
   }, [])
 
-  // Populate per-atlas instanced curved hardcover spines
+  // Populate single unified instanced curved hardcover spines
   useEffect(() => {
-    for (let b = 0; b < spineBatches.length; b += 1) {
-      const mesh = spineMeshRefs.current[b]
-      if (!mesh) continue
-      const { items } = spineBatches[b]
-      for (let k = 0; k < items.length; k += 1) {
-        const { book } = items[k]
-        const W = book.width
-        const H = book.height
-        const spineBulge = Math.min(0.052, W * 0.13)
-        const frontZ = getBookFrontZ(book)
-        const spineJoinZ = frontZ - spineBulge
-
-        SCRATCH_OBJ.position.set(book.x, H / 2, spineJoinZ)
-        SCRATCH_OBJ.rotation.set(0, 0, 0)
-        SCRATCH_OBJ.scale.set(W, H, spineBulge * 2)
-        SCRATCH_OBJ.updateMatrix()
-        mesh.setMatrixAt(k, SCRATCH_OBJ.matrix)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-    }
-  }, [spineBatches])
-
-  // Populate architectural cast-iron & brass shelf bookends flanking outer L4 & R4
-  useEffect(() => {
-    const mesh = bookendRef.current
+    const mesh = spineMeshRef.current
     if (!mesh) return
+    for (let k = 0; k < ALL_BOOKS.length; k += 1) {
+      const book = ALL_BOOKS[k]
+      const W = book.width
+      const H = book.height
+      const spineBulge = Math.min(0.052, W * 0.13)
+      const frontZ = getBookFrontZ(book)
+      const spineJoinZ = frontZ - spineBulge
 
-    const leftOuter = LEFT_BOOKS[0]
-    const leftZ = getBookFrontZ(leftOuter) - leftOuter.depth * 0.45
-    const leftEdgeX = leftOuter.x - leftOuter.width / 2
-
-    const rightOuter = RIGHT_BOOKS[RIGHT_BOOKS.length - 1]
-    const rightZ = getBookFrontZ(rightOuter) - rightOuter.depth * 0.45
-    const rightEdgeX = rightOuter.x + rightOuter.width / 2
-
-    const parts = [
-      // Left bookend vertical plate & weighted foot
-      { pos: [leftEdgeX - 0.022, 0.26, leftZ], scale: [0.026, 0.52, 0.42], color: '#272321' },
-      { pos: [leftEdgeX - 0.11, 0.012, leftZ], scale: [0.18, 0.024, 0.42], color: '#8f6b32' },
-      // Right bookend vertical plate & weighted foot
-      { pos: [rightEdgeX + 0.022, 0.26, rightZ], scale: [0.026, 0.52, 0.42], color: '#272321' },
-      { pos: [rightEdgeX + 0.11, 0.012, rightZ], scale: [0.18, 0.024, 0.42], color: '#8f6b32' },
-    ]
-
-    for (let i = 0; i < parts.length; i += 1) {
-      const p = parts[i]
-      SCRATCH_OBJ.position.set(p.pos[0], p.pos[1], p.pos[2])
+      SCRATCH_OBJ.position.set(book.x, H / 2, spineJoinZ)
       SCRATCH_OBJ.rotation.set(0, 0, 0)
-      SCRATCH_OBJ.scale.set(p.scale[0], p.scale[1], p.scale[2])
+      SCRATCH_OBJ.scale.set(W, H, spineBulge * 2)
       SCRATCH_OBJ.updateMatrix()
-      mesh.setMatrixAt(i, SCRATCH_OBJ.matrix)
-      SCRATCH_COLOR.set(p.color)
-      mesh.setColorAt(i, SCRATCH_COLOR)
+      mesh.setMatrixAt(k, SCRATCH_OBJ.matrix)
     }
-
     mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [])
+  }, [spineBatch])
 
   useLayoutEffect(() => {
     const root = rootRef.current
@@ -396,7 +334,7 @@ function FlankingBooks({ textures }) {
       obj.updateMatrix()
       obj.matrixAutoUpdate = false
     })
-  }, [spineBatches])
+  }, [spineBatch])
 
   return (
     <group ref={rootRef} name="FlankingBooks">
@@ -408,25 +346,20 @@ function FlankingBooks({ textures }) {
         frustumCulled={false}
       />
 
-      {/* Per-atlas instanced curved hardcover spines (<= 3 draw calls total) */}
-      {spineBatches.map((batch, idx) => (
-        <instancedMesh
-          key={batch.key}
-          ref={(el) => {
-            spineMeshRefs.current[idx] = el
-          }}
-          name={batch.key}
-          args={[batch.geo, batch.mat, batch.items.length]}
-          frustumCulled={false}
-          receiveShadow
-        />
-      ))}
+      {/* Single unified instanced curved hardcover spines (1 draw call total) */}
+      <instancedMesh
+        ref={spineMeshRef}
+        name={spineBatch.key}
+        args={[spineBatch.geo, spineBatch.mat, spineBatch.count]}
+        frustumCulled={false}
+        receiveShadow
+      />
 
-      {/* Instanced cover boards, striated page blocks, cloth headbands */}
+      {/* Instanced cover boards (+ merged headbands) & striated page blocks */}
       <instancedMesh
         ref={coverBoardsRef}
         name="BookCoverBoards"
-        args={[bookGeometries.unitBoxGeo, instancedMaterials.coverBoardMat, COVER_BOARD_COUNT]}
+        args={[bookGeometries.unitBoxGeo, instancedMaterials.coverBoardMat, COVER_AND_BAND_COUNT]}
         frustumCulled={false}
         receiveShadow
       />
@@ -437,31 +370,12 @@ function FlankingBooks({ textures }) {
         frustumCulled={false}
         receiveShadow
       />
-      <instancedMesh
-        ref={headbandsRef}
-        name="BookHeadbands"
-        args={[bookGeometries.unitBoxGeo, instancedMaterials.headbandMat, HEADBAND_COUNT]}
-        frustumCulled={false}
-      />
 
-      {/* Instanced metallic book corner guards, raised spine foil ribs & outer shelf bookends */}
-      <instancedMesh
-        ref={cornerCapRef}
-        name="BookCornerHardware"
-        args={[bookGeometries.cornerCapGeo, bookGeometries.foilMetalMat, CORNER_CAP_COUNT]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={spineRibRef}
-        name="BookSpineFoilRibs"
-        args={[bookGeometries.spineRibGeo, bookGeometries.foilMetalMat, SPINE_RIB_COUNT]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={bookendRef}
-        name="BookshelfBookends"
-        args={[bookGeometries.bookendGeo, bookGeometries.bookendMat, BOOKEND_PART_COUNT]}
-        frustumCulled={false}
+      {/* Merged metallic book corner guards, raised spine foil ribs & outer shelf bookends (3 -> 1 draw) */}
+      <mesh
+        name="BookMetalHardware"
+        geometry={bookGeometries.mergedMetalGeo}
+        material={bookGeometries.foilMetalMat}
         receiveShadow
       />
     </group>

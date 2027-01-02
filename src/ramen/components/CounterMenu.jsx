@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MENU_DIMS, MENU_REST_POS } from '../constants.js'
 
 const STAND_YAW = -Math.PI / 2 + 0.2
@@ -104,9 +105,7 @@ function CounterMenu({
   const onHoverChangeRef = useRef(onHoverChange)
   const hoveredObjectsRef = useRef(new Set())
   const easelStandRef = useRef(null)
-  const easelBaseMatRef = useRef(null)
-  const easelLipMatRef = useRef(null)
-  const easelRailMatRefs = useRef([])
+  const easelMatRef = useRef(null)
   const frontBoardMatRef = useRef(null)
   const washiFaceMatRef = useRef(null)
   const menuBoardRef = useRef(null)
@@ -150,23 +149,91 @@ function CounterMenu({
   }, [])
 
   const assets = useMemo(() => {
-    const backBoardGeo = createBeveledBackingGeometry(
+    const colorAttr = (geo, hex) => {
+      const c = new THREE.Color(hex)
+      const count = geo.attributes.position.count
+      const arr = new Float32Array(count * 3)
+      for (let i = 0; i < count; i += 1) {
+        const b = i * 3
+        arr[b] = c.r
+        arr[b + 1] = c.g
+        arr[b + 2] = c.b
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3))
+      return geo
+    }
+
+    const backBoardPart = createBeveledBackingGeometry(
       MENU_DIMS.width,
       MENU_DIMS.height,
       0.004
     )
-    const pageBlockGeo = new THREE.BoxGeometry(
+    backBoardPart.translate(0, 0, -0.004)
+    colorAttr(backBoardPart, '#261913')
+    const rawPageBlock = new THREE.BoxGeometry(
       MENU_DIMS.width - 0.018,
       MENU_DIMS.height - 0.016,
       0.004
     )
+    const pageBlockPart = rawPageBlock.toNonIndexed()
+    rawPageBlock.dispose()
+    pageBlockPart.translate(0.004, 0, 0)
+    colorAttr(pageBlockPart, '#FAF5EB')
+    const menuBodyGeo = mergeGeometries([backBoardPart, pageBlockPart], false)
+    backBoardPart.dispose()
+    pageBlockPart.dispose()
+
     const frontBoardGeo = createBeveledBackingGeometry(
       MENU_DIMS.width,
       MENU_DIMS.height,
       0.004
     )
-    const spineGeo = new THREE.BoxGeometry(0.022, MENU_DIMS.height + 0.002, 0.005)
-    const cornerCapGeo = new THREE.BoxGeometry(0.032, 0.032, 0.0055)
+    const spinePart = new THREE.BoxGeometry(0.022, MENU_DIMS.height + 0.002, 0.005)
+    spinePart.translate(0.01, 0, 0)
+    colorAttr(spinePart, '#1A110C')
+    const baseCornerCapGeo = new THREE.BoxGeometry(0.032, 0.032, 0.0055)
+    const cornerX = MENU_DIMS.width / 2 - 0.013
+    const cornerY = MENU_DIMS.height / 2 - 0.013
+    const cornerMat4 = new THREE.Matrix4()
+    const cornerParts = [
+      [-cornerX, cornerY],
+      [cornerX, cornerY],
+      [-cornerX, -cornerY],
+      [cornerX, -cornerY],
+    ].map(([cx, cy]) => {
+      const g = baseCornerCapGeo.clone()
+      cornerMat4.makeTranslation(MENU_DIMS.width / 2 + cx, cy, 0)
+      g.applyMatrix4(cornerMat4)
+      colorAttr(g, '#C89A4B')
+      return g
+    })
+    const coverTrimGeo = mergeGeometries([spinePart, ...cornerParts], false)
+    spinePart.dispose()
+    cornerParts.forEach((g) => g.dispose())
+    baseCornerCapGeo.dispose()
+
+    const easelBaseGeo = new THREE.BoxGeometry(0.17, 0.014, 0.18)
+    easelBaseGeo.translate(0, 0.007, -0.042)
+    const easelLipGeo = new THREE.BoxGeometry(0.17, 0.014, 0.012)
+    easelLipGeo.translate(0, 0.016, 0.04)
+    const hingeQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), STAND_LEAN_X)
+    const railMat4 = new THREE.Matrix4()
+    const railPos = new THREE.Vector3()
+    const unitScale = new THREE.Vector3(1, 1, 1)
+    const easelRails = [-0.048, 0.048].map((rx) => {
+      const g = new THREE.BoxGeometry(0.016, 0.26, 0.014)
+      railPos.set(rx, 0.135, -0.018).applyQuaternion(hingeQuat).add(new THREE.Vector3(0, 0.016, 0.025))
+      railMat4.compose(railPos, hingeQuat, unitScale)
+      g.applyMatrix4(railMat4)
+      return g
+    })
+    const easelStrutGeo = new THREE.BoxGeometry(0.022, 0.212, 0.012)
+    easelStrutGeo.rotateX(0.24)
+    easelStrutGeo.translate(0, 0.117, -0.097)
+    const easelParts = [easelBaseGeo, easelLipGeo, ...easelRails, easelStrutGeo]
+    const easelStandGeo = mergeGeometries(easelParts, false)
+    easelParts.forEach((g) => g.dispose())
+
     const washiFaceGeo = new THREE.PlaneGeometry(MENU_DIMS.width - 0.034, MENU_DIMS.height - 0.032)
     const borderFrameGeo = createMenuBorderFrameGeometry(MENU_DIMS.width, MENU_DIMS.height)
     const outlineShellGeo = createBeveledBackingGeometry(
@@ -182,56 +249,48 @@ function CounterMenu({
 
     const hitProxyMat = new THREE.MeshBasicMaterial({ visible: false })
 
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: '#C89A4B',
-      roughness: 0.32,
-      metalness: 0.86,
+    const coverTrimMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.44,
+      metalness: 0.48,
     })
 
-    const spineMat = new THREE.MeshStandardMaterial({
-      color: '#1A110C',
-      roughness: 0.68,
-      metalness: 0.08,
-    })
-
-    const pageMat = new THREE.MeshStandardMaterial({
-      color: '#FAF5EB',
-      roughness: 0.9,
-      metalness: 0.0,
+    const menuBodyMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.76,
+      metalness: 0.04,
     })
 
     return {
-      backBoardGeo,
-      pageBlockGeo,
+      menuBodyGeo,
       frontBoardGeo,
-      spineGeo,
-      cornerCapGeo,
+      coverTrimGeo,
+      easelStandGeo,
       washiFaceGeo,
       borderFrameGeo,
       outlineShellGeo,
       hitProxyGeo,
       hitProxyMat,
-      brassMat,
-      spineMat,
-      pageMat,
+      coverTrimMat,
+      menuBodyMat,
     }
   }, [])
 
   useEffect(() => {
     return () => {
-      assets.backBoardGeo.dispose()
-      assets.pageBlockGeo.dispose()
+      assets.menuBodyGeo.dispose()
       assets.frontBoardGeo.dispose()
-      assets.spineGeo.dispose()
-      assets.cornerCapGeo.dispose()
+      assets.coverTrimGeo.dispose()
+      assets.easelStandGeo.dispose()
       assets.washiFaceGeo.dispose()
       assets.borderFrameGeo.dispose()
       assets.outlineShellGeo.dispose()
       assets.hitProxyGeo.dispose()
       assets.hitProxyMat.dispose()
-      assets.brassMat.dispose()
-      assets.spineMat.dispose()
-      assets.pageMat.dispose()
+      assets.coverTrimMat.dispose()
+      assets.menuBodyMat.dispose()
     }
   }, [assets])
 
@@ -321,17 +380,8 @@ function CounterMenu({
     }
 
     const easelEmissive = highlightNow && !menuActive ? 0.06 : 0
-    if (easelBaseMatRef.current && easelBaseMatRef.current.emissiveIntensity !== easelEmissive) {
-      easelBaseMatRef.current.emissiveIntensity = easelEmissive
-    }
-    if (easelLipMatRef.current && easelLipMatRef.current.emissiveIntensity !== easelEmissive) {
-      easelLipMatRef.current.emissiveIntensity = easelEmissive
-    }
-    for (let i = 0; i < easelRailMatRefs.current.length; i += 1) {
-      const mat = easelRailMatRefs.current[i]
-      if (mat && mat.emissiveIntensity !== easelEmissive) {
-        mat.emissiveIntensity = easelEmissive
-      }
+    if (easelMatRef.current && easelMatRef.current.emissiveIntensity !== easelEmissive) {
+      easelMatRef.current.emissiveIntensity = easelEmissive
     }
     const frontEmissive = highlightNow ? 0.07 : 0
     if (frontBoardMatRef.current && frontBoardMatRef.current.emissiveIntensity !== frontEmissive) {
@@ -447,18 +497,9 @@ function CounterMenu({
     }
   }
 
-  const cornerX = MENU_DIMS.width / 2 - 0.013
-  const cornerY = MENU_DIMS.height / 2 - 0.013
-  const corners = [
-    [-cornerX, cornerY],
-    [cornerX, cornerY],
-    [-cornerX, -cornerY],
-    [cornerX, -cornerY],
-  ]
-
   return (
     <group name="CounterMenu">
-      {/* Stationary Hinoki Wooden Easel Stand at MENU_REST_POS */}
+      {/* Stationary Hinoki Wooden Easel Stand at MENU_REST_POS (merged 5 -> 1 draw, castShadow pruned) */}
       <group
         ref={easelStandRef}
         position={MENU_REST_POS}
@@ -476,11 +517,10 @@ function CounterMenu({
           />
         </mesh>
 
-        {/* Base foot rail */}
-        <mesh position={[0, 0.007, -0.042]} castShadow receiveShadow raycast={NO_RAYCAST}>
-          <boxGeometry args={[0.17, 0.014, 0.18]} />
+        {/* Merged Hinoki easel stand (base rail, front lip, backrest rails, rear strut) */}
+        <mesh geometry={assets.easelStandGeo} receiveShadow raycast={NO_RAYCAST}>
           <meshStandardMaterial
-            ref={easelBaseMatRef}
+            ref={easelMatRef}
             map={textures?.hinokiWood?.map}
             normalMap={textures?.hinokiWood?.normalMap || null}
             normalScale={HINOKI_NORMAL_SCALE}
@@ -488,92 +528,16 @@ function CounterMenu({
             roughness={textures?.hinokiWood?.roughnessMap ? 0.72 : 0.44}
             emissive="#ffbe78"
             emissiveIntensity={0}
-          />
-        </mesh>
-
-        {/* Front lip cradling menu bottom edge */}
-        <mesh position={[0, 0.016, 0.04]} castShadow receiveShadow raycast={NO_RAYCAST}>
-          <boxGeometry args={[0.17, 0.014, 0.012]} />
-          <meshStandardMaterial
-            ref={easelLipMatRef}
-            map={textures?.hinokiWood?.map}
-            normalMap={textures?.hinokiWood?.normalMap || null}
-            normalScale={HINOKI_NORMAL_SCALE}
-            roughnessMap={textures?.hinokiWood?.roughnessMap || null}
-            roughness={textures?.hinokiWood?.roughnessMap ? 0.72 : 0.44}
-            emissive="#ffbe78"
-            emissiveIntensity={0}
-          />
-        </mesh>
-
-        {/* Two angled backrest rails strictly behind the Menu book */}
-        <group position={[0, 0.016, 0.025]} rotation={[STAND_LEAN_X, 0, 0]}>
-          {[-0.048, 0.048].map((rx, idx) => (
-            <mesh
-              key={rx}
-              position={[rx, 0.135, -0.018]}
-              castShadow
-              receiveShadow
-              raycast={NO_RAYCAST}
-            >
-              <boxGeometry args={[0.016, 0.26, 0.014]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  easelRailMatRefs.current[idx] = el
-                }}
-                map={textures?.hinokiWood?.map}
-                normalMap={textures?.hinokiWood?.normalMap || null}
-                normalScale={HINOKI_NORMAL_SCALE}
-                roughnessMap={textures?.hinokiWood?.roughnessMap || null}
-                roughness={textures?.hinokiWood?.roughnessMap ? 0.72 : 0.44}
-                emissive="#ffbe78"
-                emissiveIntensity={0}
-              />
-            </mesh>
-          ))}
-        </group>
-
-        {/* Rear easel strut supporting backrest from behind */}
-        <mesh
-          position={[0, 0.117, -0.097]}
-          rotation={[0.24, 0, 0]}
-          raycast={NO_RAYCAST}
-        >
-          <boxGeometry args={[0.022, 0.212, 0.012]} />
-          <meshStandardMaterial
-            map={textures?.hinokiWood?.map}
-            normalMap={textures?.hinokiWood?.normalMap || null}
-            normalScale={HINOKI_NORMAL_SCALE}
-            roughnessMap={textures?.hinokiWood?.roughnessMap || null}
-            roughness={textures?.hinokiWood?.roughnessMap ? 0.76 : 0.48}
           />
         </mesh>
       </group>
 
-      {/* Layered 3D Menu Book: Back Cover + Inner Page Block + Hinged Front Cover */}
+      {/* Layered 3D Menu Book: Merged Back Cover + Page Block + Hinged Front Cover */}
       <group ref={menuBoardRef} name="MenuBoard">
-        {/* Back Cover Board (depth = 0.004, centered at z = -0.004) */}
+        {/* Merged Back Cover Board + Cream Inner Page Block (2 -> 1 draw) */}
         <mesh
-          geometry={assets.backBoardGeo}
-          position={[0, 0, -0.004]}
-          castShadow
-          receiveShadow
-          raycast={NO_RAYCAST}
-        >
-          <meshStandardMaterial
-            color="#261913"
-            normalMap={textures?.clothNormal || textures?.hinokiWood?.normalMap || null}
-            normalScale={COVER_NORMAL_SCALE}
-            roughness={0.62}
-            metalness={0.08}
-          />
-        </mesh>
-
-        {/* Cream Inner Page Block (depth = 0.004, centered at z = 0.000) */}
-        <mesh
-          geometry={assets.pageBlockGeo}
-          material={assets.pageMat}
-          position={[0.004, 0, 0]}
+          geometry={assets.menuBodyGeo}
+          material={assets.menuBodyMat}
           receiveShadow
           raycast={NO_RAYCAST}
         />
@@ -637,7 +601,6 @@ function CounterMenu({
           <mesh
             geometry={assets.frontBoardGeo}
             position={[MENU_DIMS.width / 2, 0, 0]}
-            castShadow
             receiveShadow
             raycast={NO_RAYCAST}
           >
@@ -653,24 +616,12 @@ function CounterMenu({
             />
           </mesh>
 
-          {/* Bound leather spine ridge along left hinge edge */}
+          {/* Merged Leather Spine Ridge + 4 Brass Corner Caps on Hinged Cover (2 -> 1 draw) */}
           <mesh
-            geometry={assets.spineGeo}
-            material={assets.spineMat}
-            position={[0.01, 0, 0]}
+            geometry={assets.coverTrimGeo}
+            material={assets.coverTrimMat}
             raycast={NO_RAYCAST}
           />
-
-          {/* 4 metallic brass corner caps attached strictly to front cover */}
-          {corners.map(([cx, cy], idx) => (
-            <mesh
-              key={`corner_${idx}`}
-              geometry={assets.cornerCapGeo}
-              material={assets.brassMat}
-              position={[MENU_DIMS.width / 2 + cx, cy, 0]}
-              raycast={NO_RAYCAST}
-            />
-          ))}
 
           {/* Inset fibrous cream washi-paper Menu sheet on front cover */}
           <mesh

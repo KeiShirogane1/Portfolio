@@ -13,6 +13,8 @@ const AWNING_PITCH = 0.105 // Rises toward z = -0.78 while keeping front z <= 0.
 
 const SCRATCH_OBJ = new THREE.Object3D()
 const SCRATCH_COLOR = new THREE.Color()
+const SLEEVE_ALIGN_QUAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
+const NO_RAYCAST = () => null
 
 const SHELF_NORMAL_SCALE = new THREE.Vector2(0.42, 0.42)
 const CABINET_NORMAL_SCALE = new THREE.Vector2(0.45, 0.45)
@@ -54,6 +56,7 @@ function mergeBoxParts(parts) {
   const posVec = new THREE.Vector3()
   const scaleVec = new THREE.Vector3(1, 1, 1)
   const color = new THREE.Color()
+  const useColor = parts.some((p) => Boolean(p.color))
   const geos = []
 
   for (let i = 0; i < parts.length; i += 1) {
@@ -69,8 +72,8 @@ function mergeBoxParts(parts) {
     mat4.compose(posVec, quat, scaleVec)
     g.applyMatrix4(mat4)
 
-    if (p.color) {
-      color.set(p.color)
+    if (useColor) {
+      color.set(p.color || '#ffffff')
       const count = g.attributes.position.count
       const colors = new Float32Array(count * 3)
       for (let v = 0; v < count; v += 1) {
@@ -98,11 +101,15 @@ function mergeTransformedGeos(parts) {
   const euler = new THREE.Euler()
   const posVec = new THREE.Vector3()
   const scaleVec = new THREE.Vector3(1, 1, 1)
+  const color = new THREE.Color()
+  const useColor = parts.some((p) => Boolean(p.color))
+  const allIndexed = parts.every((p) => p.geo.index !== null)
   const geos = []
 
   for (let i = 0; i < parts.length; i += 1) {
     const p = parts[i]
-    const g = p.geo
+    const g = allIndexed ? p.geo : p.geo.toNonIndexed()
+    if (!allIndexed && p.geo.index) p.geo.dispose()
     posVec.set(p.pos[0], p.pos[1], p.pos[2])
     if (p.rot) {
       euler.set(p.rot[0], p.rot[1], p.rot[2])
@@ -110,8 +117,21 @@ function mergeTransformedGeos(parts) {
     } else {
       quat.identity()
     }
+    scaleVec.set(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1)
     mat4.compose(posVec, quat, scaleVec)
     g.applyMatrix4(mat4)
+    if (useColor) {
+      color.set(p.color || '#ffffff')
+      const count = g.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let v = 0; v < count; v += 1) {
+        const base = v * 3
+        colors[base] = color.r
+        colors[base + 1] = color.g
+        colors[base + 2] = color.b
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    }
     geos.push(g)
   }
 
@@ -122,249 +142,231 @@ function mergeTransformedGeos(parts) {
   return merged
 }
 
+const SCRATCH_PANEL_QUAT = new THREE.Quaternion()
+const SCRATCH_PANEL_EULER = new THREE.Euler()
+const SCRATCH_PANEL_OFFSET = new THREE.Vector3()
+
 function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }) {
   const rootRef = useRef(null)
   const norenGroupRef = useRef(null)
-  const norenRefs = useRef([])
-  const awningRef = useRef(null)
-  const bracketRef = useRef(null)
-  const dowelRef = useRef(null)
+  const norenPanelsRef = useRef(null)
+  const norenSleevesRef = useRef(null)
+  const norenAnglesRef = useRef(NOREN_X.map(() => ({ rx: 0, rz: 0 })))
 
   const instancedAssets = useMemo(() => {
-    const awningGeo = new THREE.CylinderGeometry(0.014, 0.014, 1.04, 10)
-    awningGeo.rotateX(Math.PI / 2)
-    const awningMat = new THREE.MeshStandardMaterial({
+    const lampPos = [-0.38, 3.44, 0.92]
+    const exteriorMetalParts = [
+      { geo: new THREE.CylinderGeometry(0.042, 0.048, 0.022, 16), pos: [lampPos[0], lampPos[1] + 0.11, lampPos[2]], color: '#2d2119' },
+      { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.095, 10), pos: [lampPos[0], lampPos[1] + 0.062, lampPos[2]], color: '#2d2119' },
+      { geo: new THREE.ConeGeometry(0.115, 0.10, 20, 1, true), pos: lampPos, rot: [0.14, 0, -0.10], color: '#2d2119' },
+      ...BRASS_BRACKETS.map((b) => ({
+        geo: new THREE.BoxGeometry(b.scale[0], b.scale[1], b.scale[2]),
+        pos: b.pos,
+        rot: b.rot,
+        color: b.tint,
+      })),
+    ]
+    const exteriorMetalGeo = mergeTransformedGeos(exteriorMetalParts)
+    const exteriorMetalMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      roughness: 0.62,
-      metalness: 0.42,
-    })
-
-    const bracketGeo = new THREE.BoxGeometry(1, 1, 1)
-    const bracketMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.36,
-      metalness: 0.78,
-    })
-
-    const dowelGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.022, 10)
-    dowelGeo.rotateX(Math.PI / 2)
-    const dowelMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.68,
-      metalness: 0.05,
-    })
-
-    const lampHardwareGeo = mergeTransformedGeos([
-      { geo: new THREE.CylinderGeometry(0.042, 0.048, 0.022, 16), pos: [0, 0.11, 0] },
-      { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.095, 10), pos: [0, 0.062, 0] },
-      { geo: new THREE.ConeGeometry(0.115, 0.10, 20, 1, true), pos: [0, 0, 0], rot: [0.14, 0, -0.10] },
-    ])
-    const lampBulbGeo = new THREE.SphereGeometry(0.032, 14, 12)
-    const lampHardwareMat = new THREE.MeshStandardMaterial({
-      color: '#2d2119',
-      roughness: 0.42,
-      metalness: 0.72,
+      vertexColors: true,
+      roughness: 0.40,
+      metalness: 0.75,
       side: THREE.DoubleSide,
     })
-    const lampInnerMat = new THREE.MeshStandardMaterial({
-      color: '#ffe2ad',
-      emissive: '#ffb85c',
-      emissiveIntensity: 0.9,
-      roughness: 0.3,
-      metalness: 0.1,
-      toneMapped: true,
-    })
+
+    const lampBulbGeo = new THREE.SphereGeometry(0.044, 14, 12)
     const lampBulbMat = new THREE.MeshStandardMaterial({
       color: '#fff4dc',
       emissive: '#ffd285',
-      emissiveIntensity: 2.5,
+      emissiveIntensity: 2.35,
       roughness: 0.18,
       toneMapped: false,
     })
 
-    const shelfBottomPlankGeo = new THREE.BoxGeometry(17.0, 0.14, 2.12)
-    const shelfTopOverhangGeo = new THREE.BoxGeometry(17.0, 0.16, 7.2)
-    const antiVoidBackdropGeo = mergeBoxParts([
-      { pos: [-5.14, 1.34, -0.8], size: [7.72, 2.68, 0.04] },
-      { pos: [5.14, 1.34, -0.8], size: [7.72, 2.68, 0.04] },
-      { pos: [0, 3.12, -0.8], size: [18.0, 0.88, 0.04] },
+    const shelfPlanksGeo = mergeBoxParts([
+      { pos: [0, -0.07, 0.21], size: [17.0, 0.14, 2.12] },
+      { pos: [0, 3.64, -2.35], size: [17.0, 0.16, 7.2] },
     ])
-    const bookcaseBodiesGeo = mergeBoxParts([
+    const cedarBodiesAndCasingGeo = mergeBoxParts([
       { pos: [0, -1.67, -0.35], size: [18.0, 3.06, 0.9], color: '#4b3223' },
       { pos: [0, 5.26, -0.35], size: [18.0, 3.08, 0.9], color: '#462f21' },
-    ])
-    const darkBookcaseTrimGeo = mergeBoxParts([
-      { pos: [0, -0.17, 0.25], size: [18.0, 0.06, 0.3], color: '#362318' },
-      { pos: [0, 3.76, 0.25], size: [18.0, 0.08, 0.3], color: '#3b2619' },
-      { pos: [0, 1.34, -5.84], size: [2.56, 2.68, 0.04], color: '#3b2316' },
-    ])
-    const casingShellGeo = mergeBoxParts([
       { pos: [-1.25, 1.34, -2.895], size: [0.06, 2.68, 5.89], color: '#a97553' },
       { pos: [1.25, 1.34, -2.895], size: [0.06, 2.68, 5.89], color: '#a97553' },
       { pos: [0, 2.63, -2.895], size: [2.44, 0.1, 5.89], color: '#936243' },
     ])
-    const walnutTrimGeo = mergeBoxParts([
+
+    const backdropParts = [
+      { geo: new THREE.BoxGeometry(7.72, 2.68, 0.04), pos: [-5.14, 1.34, -0.8], color: '#211915' },
+      { geo: new THREE.BoxGeometry(7.72, 2.68, 0.04), pos: [5.14, 1.34, -0.8], color: '#211915' },
+      { geo: new THREE.BoxGeometry(18.0, 0.88, 0.04), pos: [0, 3.12, -0.8], color: '#211915' },
+      { geo: new THREE.BoxGeometry(18.0, 0.06, 0.3), pos: [0, -0.17, 0.25], color: '#362318' },
+      { geo: new THREE.BoxGeometry(18.0, 0.08, 0.3), pos: [0, 3.76, 0.25], color: '#3b2619' },
+      { geo: new THREE.BoxGeometry(2.56, 2.68, 0.04), pos: [0, 1.34, -5.84], color: '#3b2316' },
+    ]
+    for (let i = 0; i < DOWEL_X.length; i += 1) {
+      const x = DOWEL_X[i]
+      backdropParts.push(
+        { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.015, 8), pos: [x, -0.07, 1.272], rot: [Math.PI / 2, 0, 0], color: i % 2 === 0 ? '#785032' : '#6a4429' },
+        { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.015, 8), pos: [x, 3.64, 1.252], rot: [Math.PI / 2, 0, 0], color: i % 2 === 0 ? '#70492c' : '#5e3c23' }
+      )
+    }
+    for (let p = 0; p < PILASTER_PEG_Y.length; p += 1) {
+      const y = PILASTER_PEG_Y[p]
+      backdropParts.push(
+        { geo: new THREE.CylinderGeometry(0.0088, 0.0088, 0.014, 8), pos: [-1.26, y, 0.072], rot: [Math.PI / 2, 0, 0], color: '#3d2315' },
+        { geo: new THREE.CylinderGeometry(0.0088, 0.0088, 0.014, 8), pos: [1.26, y, 0.072], rot: [Math.PI / 2, 0, 0], color: '#3d2315' }
+      )
+    }
+    const bookcaseBackdropAndTrimGeo = mergeTransformedGeos(backdropParts)
+
+    const walnutTrimParts = [
+      // Pitched Entrance Awning Eave Base Plate merged into trim
+      { geo: new THREE.BoxGeometry(2.56, 0.016, 1.05), pos: [0, 2.728, -0.26], rot: [AWNING_PITCH, 0, 0], color: '#352b27' },
       // Front vertical casing trim pilasters
-      { pos: [-1.26, 1.34, 0.055], size: [0.04, 2.68, 0.03], color: '#593522' },
-      { pos: [1.26, 1.34, 0.055], size: [0.04, 2.68, 0.03], color: '#593522' },
+      { geo: new THREE.BoxGeometry(0.04, 2.68, 0.03), pos: [-1.26, 1.34, 0.055], color: '#593522' },
+      { geo: new THREE.BoxGeometry(0.04, 2.68, 0.03), pos: [1.26, 1.34, 0.055], color: '#593522' },
       // Lintel beam above noren & threshold sill
-      { pos: [0, 2.05, 0.03], size: [2.44, 0.02, 0.06], color: '#4e2e1d' },
-      { pos: [0, 0.007, 0.04], size: [2.44, 0.014, 0.05], color: '#3e2416' },
+      { geo: new THREE.BoxGeometry(2.44, 0.02, 0.06), pos: [0, 2.05, 0.03], color: '#4e2e1d' },
+      { geo: new THREE.BoxGeometry(2.44, 0.014, 0.05), pos: [0, 0.007, 0.04], color: '#3e2416' },
       // Lightbox back housing & walnut bezel frame
-      { pos: [0, 2.34, 0.0525], size: [2.41, 0.49, 0.105], color: '#3d2215' },
-      { pos: [0, 2.6025, 0.06], size: [2.48, 0.035, 0.12], color: '#59321e' },
-      { pos: [0, 2.0775, 0.06], size: [2.48, 0.035, 0.12], color: '#59321e' },
-      { pos: [-1.2225, 2.34, 0.06], size: [0.035, 0.49, 0.12], color: '#59321e' },
-      { pos: [1.2225, 2.34, 0.06], size: [0.035, 0.49, 0.12], color: '#59321e' },
-      // Dark mounting brackets at noren rod ends
-      { pos: [-1.19, 2.035, NOOK_BOUNDS.norenZ], size: [0.024, 0.036, 0.036], color: '#271a14' },
-      { pos: [1.19, 2.035, NOOK_BOUNDS.norenZ], size: [0.024, 0.036, 0.036], color: '#271a14' },
-    ])
+      { geo: new THREE.BoxGeometry(2.41, 0.49, 0.105), pos: [0, 2.34, 0.0525], color: '#3d2215' },
+      { geo: new THREE.BoxGeometry(2.48, 0.035, 0.12), pos: [0, 2.6025, 0.06], color: '#59321e' },
+      { geo: new THREE.BoxGeometry(2.48, 0.035, 0.12), pos: [0, 2.0775, 0.06], color: '#59321e' },
+      { geo: new THREE.BoxGeometry(0.035, 0.49, 0.12), pos: [-1.2225, 2.34, 0.06], color: '#59321e' },
+      { geo: new THREE.BoxGeometry(0.035, 0.49, 0.12), pos: [1.2225, 2.34, 0.06], color: '#59321e' },
+      // Dark mounting brackets at noren rod ends + bamboo hanging rod
+      { geo: new THREE.BoxGeometry(0.024, 0.036, 0.036), pos: [-1.19, 2.035, NOOK_BOUNDS.norenZ], color: '#271a14' },
+      { geo: new THREE.BoxGeometry(0.024, 0.036, 0.036), pos: [1.19, 2.035, NOOK_BOUNDS.norenZ], color: '#271a14' },
+      { geo: new THREE.CylinderGeometry(0.016, 0.016, 2.38, 12), pos: [0, NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ], rot: [0, 0, Math.PI / 2], color: '#b48952' },
+    ]
+    const spanX = 2.48
+    for (let i = 0; i < AWNING_RIB_COUNT; i += 1) {
+      const frac = i / (AWNING_RIB_COUNT - 1)
+      const x = -spanX / 2 + frac * spanX
+      const ribG = new THREE.CylinderGeometry(0.014, 0.014, 1.04, 8)
+      ribG.rotateX(Math.PI / 2)
+      const shade = 0.22 + ((i * 7) % 5) * 0.015
+      SCRATCH_COLOR.setRGB(shade * 1.08, shade * 0.96, shade * 0.90)
+      walnutTrimParts.push({
+        geo: ribG,
+        pos: [x, 2.742, -0.26],
+        rot: [AWNING_PITCH, 0, 0],
+        scale: [1, 0.85, 1],
+        color: `#${SCRATCH_COLOR.getHexString()}`,
+      })
+    }
+    const walnutTrimGeo = mergeTransformedGeos(walnutTrimParts)
+
+    const norenSleeveGeo = new THREE.CylinderGeometry(0.02, 0.02, NOREN_W - 0.006, 12)
+
+    // 5 swaying Noren panels batched into 1 InstancedMesh sampling textures.norenAtlas
+    const norenPanelGeo = new THREE.PlaneGeometry(NOREN_W, NOREN_H)
+    const uvRects = new Float32Array(NOREN_X.length * 4)
+    const padU = 4 / 1280
+    const padV = 4 / 384
+    const slotU = 256 / 1280
+    for (let i = 0; i < NOREN_X.length; i += 1) {
+      const base = i * 4
+      uvRects[base] = i * slotU + padU
+      uvRects[base + 1] = padV
+      uvRects[base + 2] = slotU - padU * 2
+      uvRects[base + 3] = 1 - padV * 2
+    }
+    norenPanelGeo.setAttribute('instanceUvRect', new THREE.InstancedBufferAttribute(uvRects, 4))
 
     return {
-      awningGeo,
-      awningMat,
-      bracketGeo,
-      bracketMat,
-      dowelGeo,
-      dowelMat,
-      lampHardwareGeo,
+      exteriorMetalGeo,
+      exteriorMetalMat,
       lampBulbGeo,
-      lampHardwareMat,
-      lampInnerMat,
       lampBulbMat,
-      shelfBottomPlankGeo,
-      shelfTopOverhangGeo,
-      antiVoidBackdropGeo,
-      bookcaseBodiesGeo,
-      darkBookcaseTrimGeo,
-      casingShellGeo,
+      shelfPlanksGeo,
+      cedarBodiesAndCasingGeo,
+      bookcaseBackdropAndTrimGeo,
       walnutTrimGeo,
+      norenSleeveGeo,
+      norenPanelGeo,
     }
   }, [])
 
+  const norenPanelMat = useMemo(() => {
+    const norenHasRough = Boolean(textures?.norenRoughness)
+    const mat = new THREE.MeshStandardMaterial({
+      map: textures?.norenAtlas || textures?.norenPanels?.[0] || null,
+      normalMap: textures?.norenNormal || null,
+      normalScale: NOREN_PANEL_NORMAL_SCALE,
+      roughnessMap: textures?.norenRoughness || null,
+      roughness: norenHasRough ? 1.0 : 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
+    mat.customProgramCacheKey = () => 'noren-atlas-instanced-v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <uv_pars_vertex>',
+          'attribute vec4 instanceUvRect;\n#include <uv_pars_vertex>'
+        )
+        .replace(
+          '#include <uv_vertex>',
+          '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = instanceUvRect.xy + vMapUv * instanceUvRect.zw;\n#endif'
+        )
+    }
+    return mat
+  }, [textures])
+
   useEffect(() => {
     return () => {
-      instancedAssets.awningGeo.dispose()
-      instancedAssets.awningMat.dispose()
-      instancedAssets.bracketGeo.dispose()
-      instancedAssets.bracketMat.dispose()
-      instancedAssets.dowelGeo.dispose()
-      instancedAssets.dowelMat.dispose()
-      instancedAssets.lampHardwareGeo.dispose()
+      norenPanelMat.dispose()
+    }
+  }, [norenPanelMat])
+
+  useEffect(() => {
+    return () => {
+      instancedAssets.exteriorMetalGeo.dispose()
+      instancedAssets.exteriorMetalMat.dispose()
       instancedAssets.lampBulbGeo.dispose()
-      instancedAssets.lampHardwareMat.dispose()
-      instancedAssets.lampInnerMat.dispose()
       instancedAssets.lampBulbMat.dispose()
-      instancedAssets.shelfBottomPlankGeo.dispose()
-      instancedAssets.shelfTopOverhangGeo.dispose()
-      instancedAssets.antiVoidBackdropGeo.dispose()
-      instancedAssets.bookcaseBodiesGeo.dispose()
-      instancedAssets.darkBookcaseTrimGeo.dispose()
-      instancedAssets.casingShellGeo.dispose()
+      instancedAssets.shelfPlanksGeo.dispose()
+      instancedAssets.cedarBodiesAndCasingGeo.dispose()
+      instancedAssets.bookcaseBackdropAndTrimGeo.dispose()
       instancedAssets.walnutTrimGeo.dispose()
+      instancedAssets.norenSleeveGeo.dispose()
+      instancedAssets.norenPanelGeo.dispose()
     }
   }, [instancedAssets])
 
   useLayoutEffect(() => {
     const root = rootRef.current
     if (!root) return
-    const pivotSet = new Set(norenRefs.current.filter(Boolean))
     root.traverse((obj) => {
-      if (pivotSet.has(obj)) return
       obj.updateMatrix()
       obj.matrixAutoUpdate = false
     })
   }, [])
 
-  // Populate corrugated entrance awning ribs (y >= 2.66 at z <= 0.28, rising toward z = -0.78)
+  // Populate initial instanced noren rod sleeves & hanging panels
   useEffect(() => {
-    const mesh = awningRef.current
-    if (!mesh) return
-
-    const spanX = 2.48
-    for (let i = 0; i < AWNING_RIB_COUNT; i += 1) {
-      const frac = i / (AWNING_RIB_COUNT - 1)
-      const x = -spanX / 2 + frac * spanX
-      SCRATCH_OBJ.position.set(x, 2.742, -0.26)
-      SCRATCH_OBJ.rotation.set(AWNING_PITCH, 0, 0)
-      SCRATCH_OBJ.scale.set(1, 0.85, 1)
-      SCRATCH_OBJ.updateMatrix()
-      mesh.setMatrixAt(i, SCRATCH_OBJ.matrix)
-
-      const shade = 0.22 + ((i * 7) % 5) * 0.015
-      SCRATCH_COLOR.setRGB(shade * 1.08, shade * 0.96, shade * 0.90)
-      mesh.setColorAt(i, SCRATCH_COLOR)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [])
-
-  // Populate brass corner brackets
-  useEffect(() => {
-    const mesh = bracketRef.current
-    if (!mesh) return
-
-    for (let i = 0; i < BRASS_BRACKETS.length; i += 1) {
-      const item = BRASS_BRACKETS[i]
-      SCRATCH_OBJ.position.set(item.pos[0], item.pos[1], item.pos[2])
-      SCRATCH_OBJ.rotation.set(item.rot[0], item.rot[1], item.rot[2])
-      SCRATCH_OBJ.scale.set(item.scale[0], item.scale[1], item.scale[2])
-      SCRATCH_OBJ.updateMatrix()
-      mesh.setMatrixAt(i, SCRATCH_OBJ.matrix)
-
-      SCRATCH_COLOR.set(item.tint)
-      mesh.setColorAt(i, SCRATCH_COLOR)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [])
-
-  // Populate shelf dowel pins (18) + casing pilaster joinery pegs (12)
-  useEffect(() => {
-    const mesh = dowelRef.current
-    if (!mesh) return
-
-    let idx = 0
-    for (let i = 0; i < DOWEL_X.length; i += 1) {
-      const x = DOWEL_X[i]
-      // Bottom shelf front edge dowel pin
-      SCRATCH_OBJ.position.set(x, -0.07, 1.272)
-      SCRATCH_OBJ.rotation.set(0, 0, 0)
-      SCRATCH_OBJ.scale.set(1.1, 1.1, 0.7)
-      SCRATCH_OBJ.updateMatrix()
-      mesh.setMatrixAt(idx, SCRATCH_OBJ.matrix)
-      SCRATCH_COLOR.set(i % 2 === 0 ? '#785032' : '#6a4429')
-      mesh.setColorAt(idx, SCRATCH_COLOR)
-      idx += 1
-
-      // Top shelf overhang front edge dowel pin
-      SCRATCH_OBJ.position.set(x, 3.64, 1.252)
-      SCRATCH_OBJ.rotation.set(0, 0, 0)
-      SCRATCH_OBJ.scale.set(1.1, 1.1, 0.7)
-      SCRATCH_OBJ.updateMatrix()
-      mesh.setMatrixAt(idx, SCRATCH_OBJ.matrix)
-      SCRATCH_COLOR.set(i % 2 === 0 ? '#70492c' : '#5e3c23')
-      mesh.setColorAt(idx, SCRATCH_COLOR)
-      idx += 1
-    }
-
-    for (let p = 0; p < PILASTER_PEG_Y.length; p += 1) {
-      const y = PILASTER_PEG_Y[p]
-      for (let side = -1; side <= 1; side += 2) {
-        SCRATCH_OBJ.position.set(side * 1.26, y, 0.072)
-        SCRATCH_OBJ.rotation.set(0, 0, 0)
-        SCRATCH_OBJ.scale.set(0.8, 0.8, 0.65)
+    const sleeves = norenSleevesRef.current
+    const panels = norenPanelsRef.current
+    for (let i = 0; i < NOREN_X.length; i += 1) {
+      if (sleeves) {
+        SCRATCH_OBJ.position.set(NOREN_X[i], NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ)
+        SCRATCH_OBJ.quaternion.copy(SLEEVE_ALIGN_QUAT)
+        SCRATCH_OBJ.scale.set(1, 1, 1)
         SCRATCH_OBJ.updateMatrix()
-        mesh.setMatrixAt(idx, SCRATCH_OBJ.matrix)
-        SCRATCH_COLOR.set('#3d2315')
-        mesh.setColorAt(idx, SCRATCH_COLOR)
-        idx += 1
+        sleeves.setMatrixAt(i, SCRATCH_OBJ.matrix)
+      }
+      if (panels) {
+        SCRATCH_OBJ.position.set(NOREN_X[i], NOOK_BOUNDS.norenRodY - NOREN_H / 2, NOOK_BOUNDS.norenZ)
+        SCRATCH_OBJ.quaternion.identity()
+        SCRATCH_OBJ.scale.set(1, 1, 1)
+        SCRATCH_OBJ.updateMatrix()
+        panels.setMatrixAt(i, SCRATCH_OBJ.matrix)
       }
     }
-
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    if (sleeves) sleeves.instanceMatrix.needsUpdate = true
+    if (panels) panels.instanceMatrix.needsUpdate = true
   }, [])
 
   useFrame((state, delta) => {
@@ -381,44 +383,79 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
     const nearDoor = distZ < 1.15 && Math.abs(camX) < 1.45
     const proximity = nearDoor ? Math.pow(1 - distZ / 1.15, 1.35) : 0
 
-    for (let i = 0; i < NOREN_X.length; i += 1) {
-      const pivot = norenRefs.current[i]
-      if (!pivot) continue
+    const sleeves = norenSleevesRef.current
+    const panels = norenPanelsRef.current
+    const angles = norenAnglesRef.current
+    let dirty = false
 
+    for (let i = 0; i < NOREN_X.length; i += 1) {
+      const st = angles[i]
       if (reducedMotion) {
-        if (Math.abs(pivot.rotation.x) < 1e-5 && Math.abs(pivot.rotation.z) < 1e-5) {
-          if (pivot.rotation.x !== 0 || pivot.rotation.z !== 0) {
-            pivot.rotation.x = 0
-            pivot.rotation.z = 0
+        if (Math.abs(st.rx) < 1e-5 && Math.abs(st.rz) < 1e-5) {
+          if (st.rx !== 0 || st.rz !== 0) {
+            st.rx = 0
+            st.rz = 0
+            dirty = true
           }
-          continue
+        } else {
+          st.rx += (0 - st.rx) * damp
+          st.rz += (0 - st.rz) * damp
+          dirty = true
         }
-        pivot.rotation.x += (0 - pivot.rotation.x) * damp
-        pivot.rotation.z += (0 - pivot.rotation.z) * damp
-        continue
+      } else {
+        const sway =
+          Math.sin(elapsed * 1.45 + i * 0.72) * 0.032 +
+          Math.cos(elapsed * 0.88 + i * 1.15) * 0.014
+        const targetX = sway + proximity * 0.55
+        const targetZ = (i - 2) * 0.048 * proximity + Math.sin(elapsed * 0.95 + i * 0.9) * 0.008
+
+        st.rx += (targetX - st.rx) * damp
+        st.rz += (targetZ - st.rz) * damp
+        dirty = true
       }
 
-      const sway =
-        Math.sin(elapsed * 1.45 + i * 0.72) * 0.032 +
-        Math.cos(elapsed * 0.88 + i * 1.15) * 0.014
-      const targetX = sway + proximity * 0.55
-      const targetZ = (i - 2) * 0.048 * proximity + Math.sin(elapsed * 0.95 + i * 0.9) * 0.008
+      if (dirty) {
+        SCRATCH_PANEL_EULER.set(st.rx, 0, st.rz, 'XYZ')
+        SCRATCH_PANEL_QUAT.setFromEuler(SCRATCH_PANEL_EULER)
 
-      pivot.rotation.x += (targetX - pivot.rotation.x) * damp
-      pivot.rotation.z += (targetZ - pivot.rotation.z) * damp
+        if (sleeves) {
+          SCRATCH_OBJ.position.set(NOREN_X[i], NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ)
+          SCRATCH_OBJ.quaternion.copy(SCRATCH_PANEL_QUAT).multiply(SLEEVE_ALIGN_QUAT)
+          SCRATCH_OBJ.scale.set(1, 1, 1)
+          SCRATCH_OBJ.updateMatrix()
+          sleeves.setMatrixAt(i, SCRATCH_OBJ.matrix)
+        }
+        if (panels) {
+          SCRATCH_PANEL_OFFSET.set(0, -NOREN_H / 2, 0).applyQuaternion(SCRATCH_PANEL_QUAT)
+          SCRATCH_OBJ.position.set(
+            NOREN_X[i] + SCRATCH_PANEL_OFFSET.x,
+            NOOK_BOUNDS.norenRodY + SCRATCH_PANEL_OFFSET.y,
+            NOOK_BOUNDS.norenZ + SCRATCH_PANEL_OFFSET.z
+          )
+          SCRATCH_OBJ.quaternion.copy(SCRATCH_PANEL_QUAT)
+          SCRATCH_OBJ.scale.set(1, 1, 1)
+          SCRATCH_OBJ.updateMatrix()
+          panels.setMatrixAt(i, SCRATCH_OBJ.matrix)
+        }
+      }
+    }
+
+    if (dirty) {
+      if (sleeves) sleeves.instanceMatrix.needsUpdate = true
+      if (panels) panels.instanceMatrix.needsUpdate = true
     }
   })
 
   const shelfHasRoughness = Boolean(textures?.shelfWood?.roughnessMap)
   const cedarHasRoughness = Boolean(textures?.cedarWood?.roughnessMap)
   const norenHasRoughness = Boolean(textures?.norenRoughness)
-  const dowelCount = DOWEL_X.length * 2 + PILASTER_PEG_Y.length * 2
 
   return (
     <group ref={rootRef} name="BookNookExterior">
-      {/* Cullable Sub-Zone 1: Main Bookshelf Facade, Bottom Plank, Lamp & Cabinets */}
+      {/* Cullable Sub-Zone 1: Main Bookshelf Facade, Merged Planks, Lamp & Merged Cedar Bodies */}
       <group name="BookNook_ShelfFacade">
-        <mesh position={[0, -0.07, 0.21]} geometry={instancedAssets.shelfBottomPlankGeo} receiveShadow>
+        {/* Merged Bottom & Top Shelf Planks (2 -> 1 draw) */}
+        <mesh geometry={instancedAssets.shelfPlanksGeo} receiveShadow>
           <meshStandardMaterial
             map={textures?.shelfWood?.map || null}
             normalMap={textures?.shelfWood?.normalMap || null}
@@ -429,75 +466,17 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
           />
         </mesh>
 
-        {/* Overhead Bookshelf Lamp Fixture under y = 3.56 overhang */}
-        <group name="OverheadBookshelfLamp" position={[-0.38, 3.44, 0.92]}>
-          <mesh geometry={instancedAssets.lampHardwareGeo} material={instancedAssets.lampHardwareMat} />
-          <group rotation={[0.14, 0, -0.10]}>
-            <mesh position={[0, -0.014, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[0.095, 16]} />
-              <primitive object={instancedAssets.lampInnerMat} attach="material" />
-            </mesh>
-            <mesh position={[0, -0.024, 0]} geometry={instancedAssets.lampBulbGeo} material={instancedAssets.lampBulbMat} />
-          </group>
-        </group>
+        {/* Merged Overhead Bookshelf Lamp Hardware & Brass Corner Brackets (2 -> 1 draw) */}
+        <mesh geometry={instancedAssets.exteriorMetalGeo} material={instancedAssets.exteriorMetalMat} />
+        <mesh position={[-0.38, 3.416, 0.92]} geometry={instancedAssets.lampBulbGeo} material={instancedAssets.lampBulbMat} />
 
-        {/* Merged Rear Shelf Anti-Void Backdrop: Left + Right + Upper Alcove */}
-        <mesh geometry={instancedAssets.antiVoidBackdropGeo} receiveShadow>
-          <meshStandardMaterial color="#211915" roughness={0.92} metalness={0.02} />
+        {/* Merged Rear Shelf Anti-Void Backdrop, Dark Bookcase Trim & Joinery Dowels (3 -> 1 draw) */}
+        <mesh geometry={instancedAssets.bookcaseBackdropAndTrimGeo} receiveShadow>
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.84} metalness={0.03} />
         </mesh>
 
-        {/* Merged Lower & Upper Bookcase Cabinet Bodies */}
-        <mesh geometry={instancedAssets.bookcaseBodiesGeo} receiveShadow>
-          <meshStandardMaterial
-            map={textures?.cedarWood?.map || null}
-            normalMap={textures?.cedarWood?.normalMap || null}
-            normalScale={CABINET_NORMAL_SCALE}
-            roughnessMap={textures?.cedarWood?.roughnessMap || null}
-            color="#ffffff"
-            vertexColors
-            roughness={cedarHasRoughness ? 1.0 : 0.85}
-            metalness={0.02}
-          />
-        </mesh>
-
-        {/* Merged Dark Bookcase Front Lips & Outer Back Cap */}
-        <mesh geometry={instancedAssets.darkBookcaseTrimGeo} receiveShadow>
-          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.84} metalness={0.02} />
-        </mesh>
-
-        {/* Instanced Brass Corner Brackets & Shelf Edge Joinery Dowels */}
-        <instancedMesh
-          ref={bracketRef}
-          name="BookshelfBrassBrackets"
-          args={[instancedAssets.bracketGeo, instancedAssets.bracketMat, BRASS_BRACKETS.length]}
-          frustumCulled={false}
-        />
-        <instancedMesh
-          ref={dowelRef}
-          name="BookshelfJoineryDowels"
-          args={[instancedAssets.dowelGeo, instancedAssets.dowelMat, dowelCount]}
-          frustumCulled={false}
-        />
-      </group>
-
-      {/* Cullable Sub-Zone 2: Top Bookshelf Overhang */}
-      <group name="BookNook_UpperOverhang">
-        <mesh position={[0, 3.64, -2.35]} geometry={instancedAssets.shelfTopOverhangGeo} receiveShadow>
-          <meshStandardMaterial
-            map={textures?.shelfWood?.map || null}
-            normalMap={textures?.shelfWood?.normalMap || null}
-            normalScale={SHELF_NORMAL_SCALE}
-            roughnessMap={textures?.shelfWood?.roughnessMap || null}
-            roughness={shelfHasRoughness ? 1.0 : 0.58}
-            metalness={0.03}
-          />
-        </mesh>
-      </group>
-
-      {/* Book Nook Cedar Outer Casing */}
-      <group name="NookOuterCasing">
-        {/* Merged Left/Right outer side walls + ceiling roof slab */}
-        <mesh geometry={instancedAssets.casingShellGeo} receiveShadow>
+        {/* Merged Bookcase Cabinet Bodies & Cedar Outer Casing */}
+        <mesh geometry={instancedAssets.cedarBodiesAndCasingGeo} receiveShadow>
           <meshStandardMaterial
             map={textures?.cedarWood?.map || null}
             normalMap={textures?.cedarWood?.normalMap || null}
@@ -505,32 +484,17 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
             roughnessMap={textures?.cedarWood?.roughnessMap || null}
             color="#ffffff"
             vertexColors
-            roughness={cedarHasRoughness ? 1.0 : 0.64}
-            metalness={0.04}
+            roughness={cedarHasRoughness ? 1.0 : 0.74}
+            metalness={0.03}
           />
         </mesh>
       </group>
 
-      {/* Cullable Sub-Zone 3: Front Awning, Walnut Trim & Lightbox Sign */}
+      {/* Cullable Sub-Zone 3: Front Awning, Walnut Trim, Noren Rod & Lightbox Sign */}
       <group name="BookNook_LightboxAndAwning">
-        {/* Pitched Entrance Awning Eave Base Plate (y >= 2.66 at z <= 0.28, rising toward z = -0.78) */}
-        <mesh position={[0, 2.728, -0.26]} rotation={[AWNING_PITCH, 0, 0]} receiveShadow>
-          <boxGeometry args={[2.56, 0.016, 1.05]} />
-          <meshStandardMaterial color="#352b27" roughness={0.68} metalness={0.35} />
-        </mesh>
-
-        {/* Instanced Corrugated Awning Ribs above LightboxSign */}
-        <instancedMesh
-          ref={awningRef}
-          name="CorrugatedAwningRibs"
-          args={[instancedAssets.awningGeo, instancedAssets.awningMat, AWNING_RIB_COUNT]}
-          frustumCulled={false}
-          receiveShadow
-        />
-
-        {/* Merged Walnut Architectural Trims (Pilasters, Lintel, Sill, Lightbox Housing & Bezel, Noren Brackets) */}
+        {/* Merged Awning Eave + Corrugated Ribs + Walnut Trims + Lightbox Housing + Noren Rod (3 -> 1 draw) */}
         <mesh geometry={instancedAssets.walnutTrimGeo} receiveShadow>
-          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.54} metalness={0.06} />
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.56} metalness={0.14} />
         </mesh>
 
         {/* Lightbox Sign: "シロガネ ラーメン" / "SHIROGANE RAMEN" */}
@@ -562,7 +526,7 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
           </mesh>
 
           {/* Additive radial glow halo plane kept strictly below bloom threshold */}
-          <mesh position={[0, 2.34, 0.126]} raycast={() => null}>
+          <mesh position={[0, 2.34, 0.126]} raycast={NO_RAYCAST}>
             <planeGeometry args={[3.12, 1.12]} />
             <meshBasicMaterial
               map={textures?.glowHalo || null}
@@ -577,50 +541,31 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
         </group>
       </group>
 
-      {/* Bamboo Rod & 5 Red Cloth Noren Panels ("ラ ー メ ン 店") */}
+      {/* Instanced Sleeves (5 -> 1) & 5 Swaying Red Cloth Noren Panels Batched into 1 InstancedMesh ("ラ ー メ ン 店") */}
       <group ref={norenGroupRef} name="NorenAssembly">
-        {/* Bamboo hanging rod */}
-        <mesh position={[0, NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.016, 0.016, 2.38, 16]} />
-          <meshStandardMaterial color="#b48952" roughness={0.5} metalness={0.04} />
-        </mesh>
+        <instancedMesh
+          ref={norenSleevesRef}
+          name="NorenRodSleeves"
+          args={[instancedAssets.norenSleeveGeo, undefined, NOREN_X.length]}
+          frustumCulled={false}
+        >
+          <meshStandardMaterial
+            color="#a62217"
+            normalMap={textures?.norenNormal || null}
+            normalScale={NOREN_SLEEVE_NORMAL_SCALE}
+            roughnessMap={textures?.norenRoughness || null}
+            roughness={norenHasRoughness ? 1.0 : 0.88}
+            metalness={0.01}
+          />
+        </instancedMesh>
 
-        {NOREN_X.map((xPos, idx) => (
-          <group
-            key={xPos}
-            ref={(el) => {
-              norenRefs.current[idx] = el
-            }}
-            position={[xPos, NOOK_BOUNDS.norenRodY, NOOK_BOUNDS.norenZ]}
-          >
-            {/* Fabric sleeve wrapped around bamboo rod */}
-            <mesh position={[0, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.02, 0.02, NOREN_W - 0.006, 12]} />
-              <meshStandardMaterial
-                color="#a62217"
-                normalMap={textures?.norenNormal || null}
-                normalScale={NOREN_SLEEVE_NORMAL_SCALE}
-                roughnessMap={textures?.norenRoughness || null}
-                roughness={norenHasRoughness ? 1.0 : 0.88}
-                metalness={0.01}
-              />
-            </mesh>
-
-            {/* Split vermilion linen panel hanging y: [1.62, 2.02] */}
-            <mesh position={[0, -NOREN_H / 2, 0]} castShadow receiveShadow>
-              <planeGeometry args={[NOREN_W, NOREN_H]} />
-              <meshStandardMaterial
-                map={textures?.norenPanels?.[idx] || null}
-                normalMap={textures?.norenNormal || null}
-                normalScale={NOREN_PANEL_NORMAL_SCALE}
-                roughnessMap={textures?.norenRoughness || null}
-                roughness={norenHasRoughness ? 1.0 : 0.88}
-                metalness={0.02}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-          </group>
-        ))}
+        <instancedMesh
+          ref={norenPanelsRef}
+          name="NorenClothPanels"
+          args={[instancedAssets.norenPanelGeo, norenPanelMat, NOREN_X.length]}
+          frustumCulled={false}
+          receiveShadow
+        />
       </group>
     </group>
   )

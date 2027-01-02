@@ -683,6 +683,15 @@
   display: flex;
   flex-direction: column;
   gap: clamp(0.24rem, 0.52vw, 0.38rem);
+  scroll-margin: 8px;
+  border-radius: 4px;
+  outline: none;
+  transition: box-shadow 220ms ease, background-color 220ms ease;
+}
+
+.flipbookOverlay .flipbook .oshinagaki__skillsGrid.is-highlighted {
+  box-shadow: 0 0 0 2px #c93a23;
+  background: rgba(201, 58, 35, 0.06);
 }
 
 .flipbookOverlay .flipbook .oshinagaki__skillCourse {
@@ -1221,5 +1230,9 @@
   .flipbookOverlay .flipbook .oshinagaki__hanko,
   .flipbookOverlay .flipbook .oshinagaki__hanko--lg {
     transform: none;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__skillsGrid {
+    transition: none;
   }
 }

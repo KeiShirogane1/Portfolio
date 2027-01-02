@@ -33,11 +33,12 @@ const SCRATCH_MENU_NDC = new THREE.Vector3()
 const SPOT_COLOR_SHOP = new THREE.Color('#FFE2BA')
 const SPOT_COLOR_SHELF = new THREE.Color('#FFD9A8')
 const KEY_COLOR_OVERHEAD = new THREE.Color('#FFD79E')
-const KEY_COLOR_DESK = new THREE.Color('#FFBA6C')
+const KEY_COLOR_DESK = new THREE.Color('#FFAF58')
 const ACCENT_COLOR_SHOP = new THREE.Color('#FF7838')
-const ACCENT_COLOR_BEDSIDE = new THREE.Color('#FFA24E')
-const ACCENT_COLOR_DIORAMA = new THREE.Color('#FF9844')
+const ACCENT_COLOR_BEDSIDE = new THREE.Color('#FF9844')
+const ACCENT_COLOR_DIORAMA = new THREE.Color('#FF9442')
 const FILL_COLOR_KITCHEN = new THREE.Color('#FFD294')
+const FILL_COLOR_LAPTOP = new THREE.Color('#4EB8FF')
 
 function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, introPhase }) {
   const { camera, size } = useThree()
@@ -226,6 +227,7 @@ export default memo(function RamenScene({
   menuOpen,
   menuPhase,
   canInspectMenu,
+  canInspectObjects,
   canInteractRadio = false,
   reducedMotion,
   pointerParallaxRef,
@@ -236,6 +238,7 @@ export default memo(function RamenScene({
   sceneReady = false,
   menuPromptRef,
   onOpenMenu,
+  onOpenMenuSection,
   onToggleMenu,
   onCloseMenu,
   onMenuLiftComplete,
@@ -247,6 +250,10 @@ export default memo(function RamenScene({
   onNextTrack,
   onMenuHoverChange,
   onRadioHoverChange,
+  onInspectTooltip,
+  onInspectHoverChange,
+  onBowlInspectSfx,
+  onDarumaSfx,
   onChefEvent,
   onChefStirringChange,
   onCompanionSfx,
@@ -254,6 +261,7 @@ export default memo(function RamenScene({
   onIntroPhaseChange,
   onIntroFootstep,
   onIntroLaptopClose,
+  onDreamTransitionStage,
   onTextureProgress,
   onBaseReady,
   onSuspenseMounted,
@@ -277,10 +285,14 @@ export default memo(function RamenScene({
   const exteriorVisibleRef = useRef(true)
   const interiorVisibleRef = useRef(true)
   const reflectorActiveRef = useRef(false)
+  const fastPanningRef = useRef(false)
+  const steamBurstRef = useRef(null)
   const shadersCompiledRef = useRef(false)
   const warmupCameraPoseRef = useRef(null)
   const approachingShopRef = useRef(false)
+  const shrinkPrewarmRef = useRef(false)
   const shrinkPastHalfRef = useRef(false)
+  const shrinkReflectorReadyRef = useRef(false)
   const lastLightPoseRef = useRef('')
 
   const hemiLightRef = useRef(null)
@@ -308,8 +320,8 @@ export default memo(function RamenScene({
   }, [])
 
   const snapLightsToShelfReady = useCallback(() => {
-    if (hemiLightRef.current) hemiLightRef.current.intensity = 0.72
-    if (dirLightRef.current) dirLightRef.current.intensity = 0.95
+    if (hemiLightRef.current) hemiLightRef.current.intensity = 0.16
+    if (dirLightRef.current) dirLightRef.current.intensity = 0.18
 
     spotTarget.position.set(0.14, 0.88, -2.32)
     spotTarget.updateMatrixWorld()
@@ -317,14 +329,14 @@ export default memo(function RamenScene({
     if (spotLightRef.current) {
       spotLightRef.current.position.set(-0.5, 2.48, -0.88)
       spotLightRef.current.color.copy(SPOT_COLOR_SHOP)
-      spotLightRef.current.intensity = 15
+      spotLightRef.current.intensity = 13.5
       spotLightRef.current.distance = 10
       spotLightRef.current.decay = 2
     }
     if (keyPointLightRef.current) {
       keyPointLightRef.current.position.set(-0.38, 3.24, 0.92)
       keyPointLightRef.current.color.copy(KEY_COLOR_OVERHEAD)
-      keyPointLightRef.current.intensity = 9.0
+      keyPointLightRef.current.intensity = 3.8
       keyPointLightRef.current.distance = 5.2
       keyPointLightRef.current.decay = 2
     }
@@ -340,9 +352,9 @@ export default memo(function RamenScene({
       fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
       fillPointLightRef.current.intensity = 3.6
       fillPointLightRef.current.distance = 4.5
-      fillPointLightRef.current.decay = 2
+      fillPointLightRef.current.decay = 2.0
     }
-    scene.environmentIntensity = 0.38
+    scene.environmentIntensity = 0.09
     lastLightPoseRef.current = 'shop_exterior'
   }, [scene, spotTarget])
 
@@ -354,7 +366,10 @@ export default memo(function RamenScene({
       introPhase === 'intro_lid_close'
     ) {
       approachingShopRef.current = false
+      shrinkPrewarmRef.current = false
       shrinkPastHalfRef.current = false
+      shrinkReflectorReadyRef.current = false
+      fastPanningRef.current = false
       introOnlyVisibleRef.current = true
       if (sceneReady) {
         exteriorVisibleRef.current = false
@@ -367,12 +382,24 @@ export default memo(function RamenScene({
       if (introWallGroupRef.current) introWallGroupRef.current.visible = true
     } else if (introPhase === 'intro_walk' || introPhase === 'intro_gaze') {
       approachingShopRef.current = true
+      shrinkPrewarmRef.current = false
       shrinkPastHalfRef.current = false
+      shrinkReflectorReadyRef.current = false
+      fastPanningRef.current = false
       introOnlyVisibleRef.current = true
       if (introWallGroupRef.current) introWallGroupRef.current.visible = true
+    } else if (introPhase === 'intro_shrink') {
+      approachingShopRef.current = true
+      shrinkPrewarmRef.current = false
+      shrinkPastHalfRef.current = false
+      shrinkReflectorReadyRef.current = false
+      fastPanningRef.current = false
+      introOnlyVisibleRef.current = true
     } else if (introPhase === 'shelf_ready') {
       approachingShopRef.current = true
+      shrinkPrewarmRef.current = true
       shrinkPastHalfRef.current = true
+      shrinkReflectorReadyRef.current = true
       introOnlyVisibleRef.current = false
       exteriorVisibleRef.current = true
       interiorVisibleRef.current = true
@@ -392,14 +419,25 @@ export default memo(function RamenScene({
     approachingShopRef.current = true
   }, [])
 
+  const handleApproachingShopPrewarm = useCallback(() => {
+    shrinkPrewarmRef.current = true
+    approachingShopRef.current = true
+    exteriorVisibleRef.current = true
+    interiorVisibleRef.current = true
+    reflectorActiveRef.current = false
+    if (exteriorWrapperRef.current) exteriorWrapperRef.current.visible = true
+    if (interiorWrapperRef.current) interiorWrapperRef.current.visible = true
+    snapLightsToShelfReady()
+  }, [snapLightsToShelfReady])
+
   const handleShrinkHalfway = useCallback(() => {
+    shrinkPrewarmRef.current = true
     shrinkPastHalfRef.current = true
     approachingShopRef.current = true
     exteriorVisibleRef.current = true
     interiorVisibleRef.current = true
     bedroomVisibleRef.current = false
     introOnlyVisibleRef.current = false
-    reflectorActiveRef.current = true
     if (exteriorWrapperRef.current) exteriorWrapperRef.current.visible = true
     if (interiorWrapperRef.current) interiorWrapperRef.current.visible = true
     if (bedroomWrapperRef.current) bedroomWrapperRef.current.visible = false
@@ -407,8 +445,14 @@ export default memo(function RamenScene({
     snapLightsToShelfReady()
   }, [snapLightsToShelfReady])
 
+  const handleShrinkReflectorReady = useCallback(() => {
+    shrinkReflectorReadyRef.current = true
+    reflectorActiveRef.current = true
+  }, [])
+
   const handleShadersCompiledInternal = useCallback(() => {
     shadersCompiledRef.current = true
+    reflectorActiveRef.current = true
     onShadersCompiled?.()
   }, [onShadersCompiled])
 
@@ -471,7 +515,7 @@ export default memo(function RamenScene({
       }
 
       scene.environment = envRT.texture
-      scene.environmentIntensity = 0.38
+      scene.environmentIntensity = 0.09
 
       const nextTextures = await createRamenTexturesAsync(maxAnisotropy, {
         signal: controller.signal,
@@ -545,19 +589,22 @@ export default memo(function RamenScene({
       !sceneReady && Boolean(warmupCameraPoseRef.current?.hideIntroWall)
     const bedroomActiveNow = !sceneReady || inIntroBedroom || insidePastThreshold || scrollProgress >= 0.42
     const introOnlyActiveNow = (!sceneReady && !hideWarmupIntroWall) || (sceneReady && inIntroBedroom)
-    const shopActiveNow = !sceneReady || !inIntroBedroom
+    const shopActiveNow = !sceneReady || !inIntroBedroom || shrinkPrewarmRef.current
 
     bedroomVisibleRef.current = bedroomActiveNow
     introOnlyVisibleRef.current = introOnlyActiveNow
     exteriorVisibleRef.current = shopActiveNow
     interiorVisibleRef.current = shopActiveNow
 
-    // Pre-warm BlurPass & FBO during loader after gl.compileAsync finishes; gate to shelf_ready floor view thereafter
+    // Pre-warm BlurPass & FBO during loader after gl.compileAsync finishes; gate to shelf_ready (or Beat 6 u >= 0.54)
     state.camera.getWorldDirection(SCRATCH_CAM_FWD)
     const lookingOutToBedroom = insidePastThreshold && SCRATCH_CAM_FWD.z >= 0.42
     reflectorActiveRef.current =
       (!sceneReady && shadersCompiledRef.current) ||
-      (sceneReady && introPhase === 'shelf_ready' && !lookingOutToBedroom)
+      (sceneReady &&
+        !lookingOutToBedroom &&
+        (introPhase === 'shelf_ready' ||
+          (introPhase === 'intro_shrink' && shrinkReflectorReadyRef.current)))
 
     if (bedroomWrapperRef.current) {
       bedroomWrapperRef.current.visible = bedroomActiveNow
@@ -574,14 +621,15 @@ export default memo(function RamenScene({
 
     // Strictly 6 persistent scene lights (never toggled visible=false -> zero shader recompilation)
     const deskLightScale = bedroomLightScaleRef.current
+    const closeP = THREE.MathUtils.clamp(laptopCloseProgressRef.current ?? 0, 0, 1)
     const lightBlend = 1 - Math.exp(-10 * dt)
 
     let pose = 'shop_exterior'
-    let targetHemi = 0.72
-    let targetDir = 0.95
-    let targetEnv = 0.38
-    let targetSpot = 15
-    let targetKey = 9.0
+    let targetHemi = 0.16
+    let targetDir = 0.18
+    let targetEnv = 0.09
+    let targetSpot = 13.5
+    let targetKey = 3.8
     let targetAccent = 4.2
     let targetFill = 3.6
 
@@ -589,29 +637,29 @@ export default memo(function RamenScene({
       pose = 'prewarm'
     } else if (inStrictBedroomOnly) {
       pose = 'bedroom_desk'
-      targetHemi = 0.44
-      targetDir = 0.38
-      targetEnv = 0.14
+      targetHemi = 0.11
+      targetDir = 0.10
+      targetEnv = 0.05
       targetSpot = 0
-      targetKey = 8.4 * deskLightScale
-      targetAccent = 3.8 * deskLightScale
-      targetFill = 0
-    } else if (inIntroBedroom) {
+      targetKey = 6.0 * deskLightScale
+      targetAccent = 2.8 * deskLightScale
+      targetFill = 0.40 * (1 - closeP) * deskLightScale
+    } else if (inIntroBedroom && !shrinkPrewarmRef.current) {
       pose = 'bedroom_shelf'
-      targetHemi = 0.50
-      targetDir = 0.44
-      targetEnv = 0.18
-      targetSpot = 2.8 * deskLightScale
-      targetKey = 8.4 * deskLightScale
-      targetAccent = 1.35 * deskLightScale
+      targetHemi = 0.14
+      targetDir = 0.12
+      targetEnv = 0.06
+      targetSpot = 1.5 * deskLightScale
+      targetKey = 5.4 * deskLightScale
+      targetAccent = 2.1 * deskLightScale
       targetFill = 0
     } else if (insidePastThreshold) {
       pose = 'shop_lookout'
-      targetHemi = 0.72
-      targetDir = 0.85
-      targetEnv = 0.36
-      targetSpot = 15
-      targetKey = 7.8
+      targetHemi = 0.22
+      targetDir = 0.24
+      targetEnv = 0.13
+      targetSpot = 13.5
+      targetKey = 5.8
       targetAccent = 4.2
       targetFill = 3.6
     }
@@ -644,7 +692,7 @@ export default memo(function RamenScene({
           fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
           fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
           fillPointLightRef.current.distance = 4.5
-          fillPointLightRef.current.decay = 2
+          fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'bedroom_desk') {
         spotTarget.position.set(0.36, 1.40, 1.50)
@@ -652,24 +700,26 @@ export default memo(function RamenScene({
         if (spotLightRef.current) {
           spotLightRef.current.position.set(0.36, 2.55, 2.55)
           spotLightRef.current.color.copy(SPOT_COLOR_SHELF)
-          spotLightRef.current.distance = 5.5
-          spotLightRef.current.decay = 2
+          spotLightRef.current.distance = 4.5
+          spotLightRef.current.decay = 2.0
         }
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(-1.82, 1.24, 5.18)
           keyPointLightRef.current.color.copy(KEY_COLOR_DESK)
-          keyPointLightRef.current.distance = 9.0
-          keyPointLightRef.current.decay = 1.7
+          keyPointLightRef.current.distance = 5.2
+          keyPointLightRef.current.decay = 2.0
         }
         if (accentPointLightRef.current) {
           accentPointLightRef.current.position.set(1.52, 0.98, 5.82)
           accentPointLightRef.current.color.copy(ACCENT_COLOR_BEDSIDE)
-          accentPointLightRef.current.distance = 6.2
-          accentPointLightRef.current.decay = 1.8
+          accentPointLightRef.current.distance = 4.0
+          accentPointLightRef.current.decay = 2.0
         }
         if (fillPointLightRef.current) {
-          fillPointLightRef.current.distance = 4.5
-          fillPointLightRef.current.decay = 2
+          fillPointLightRef.current.position.set(-1.62, 1.06, 4.95)
+          fillPointLightRef.current.color.copy(FILL_COLOR_LAPTOP)
+          fillPointLightRef.current.distance = 1.5
+          fillPointLightRef.current.decay = 2.2
         }
       } else if (pose === 'bedroom_shelf') {
         spotTarget.position.set(0.36, 1.40, 1.50)
@@ -677,24 +727,26 @@ export default memo(function RamenScene({
         if (spotLightRef.current) {
           spotLightRef.current.position.set(0.36, 2.55, 2.55)
           spotLightRef.current.color.copy(SPOT_COLOR_SHELF)
-          spotLightRef.current.distance = 5.5
-          spotLightRef.current.decay = 2
+          spotLightRef.current.distance = 4.5
+          spotLightRef.current.decay = 2.0
         }
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(-1.82, 1.24, 5.18)
           keyPointLightRef.current.color.copy(KEY_COLOR_DESK)
-          keyPointLightRef.current.distance = 9.0
-          keyPointLightRef.current.decay = 1.7
+          keyPointLightRef.current.distance = 5.2
+          keyPointLightRef.current.decay = 2.0
         }
         if (accentPointLightRef.current) {
-          accentPointLightRef.current.position.set(0.36, 1.54, 1.98)
+          accentPointLightRef.current.position.set(0.36, 1.40, 1.82)
           accentPointLightRef.current.color.copy(ACCENT_COLOR_DIORAMA)
-          accentPointLightRef.current.distance = 2.4
+          accentPointLightRef.current.distance = 2.2
           accentPointLightRef.current.decay = 2.0
         }
         if (fillPointLightRef.current) {
+          fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
+          fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
           fillPointLightRef.current.distance = 4.5
-          fillPointLightRef.current.decay = 2
+          fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'shop_lookout') {
         spotTarget.position.set(0.14, 0.88, -2.32)
@@ -708,8 +760,8 @@ export default memo(function RamenScene({
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(-1.82, 1.24, 5.18)
           keyPointLightRef.current.color.copy(KEY_COLOR_DESK)
-          keyPointLightRef.current.distance = 9.0
-          keyPointLightRef.current.decay = 1.7
+          keyPointLightRef.current.distance = 5.5
+          keyPointLightRef.current.decay = 1.9
         }
         if (accentPointLightRef.current) {
           accentPointLightRef.current.position.set(-0.08, 1.66, -2.05)
@@ -721,7 +773,7 @@ export default memo(function RamenScene({
           fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
           fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
           fillPointLightRef.current.distance = 4.5
-          fillPointLightRef.current.decay = 2
+          fillPointLightRef.current.decay = 2.0
         }
       }
     }
@@ -751,20 +803,25 @@ export default memo(function RamenScene({
     }
   })
 
+  const effectiveCanInspect =
+    canInspectObjects !== undefined
+      ? Boolean(canInspectObjects)
+      : Boolean(canInspectMenu && !menuOpen && introPhase === 'shelf_ready')
+
   return (
     <>
-      <color attach="background" args={['#090B16']} />
-      <fogExp2 attach="fog" args={['#0B0D18', 0.011]} />
+      <color attach="background" args={['#05070F']} />
+      <fogExp2 attach="fog" args={['#060812', 0.014]} />
 
       {/* 1. Midnight-indigo sky / warm cedar floor bounce */}
-      <hemisphereLight ref={hemiLightRef} args={['#7890BA', '#382218', 0.72]} />
+      <hemisphereLight ref={hemiLightRef} args={['#28385c', '#140c08', 0.16]} />
 
       {/* 2. Cool moonlit rim light for anime three-point depth */}
       <directionalLight
         ref={dirLightRef}
         position={[-2.2, 3.8, 3.4]}
-        color="#8CB8FF"
-        intensity={0.95}
+        color="#6888c8"
+        intensity={0.18}
         castShadow={false}
       />
 
@@ -775,7 +832,7 @@ export default memo(function RamenScene({
         position={[-0.5, 2.48, -0.88]}
         target={spotTarget}
         color="#FFE2BA"
-        intensity={15}
+        intensity={13.5}
         distance={10}
         decay={2}
         angle={0.78}
@@ -794,7 +851,7 @@ export default memo(function RamenScene({
         ref={keyPointLightRef}
         position={[-0.38, 3.24, 0.92]}
         color="#FFD79E"
-        intensity={9.0}
+        intensity={3.8}
         distance={5.2}
         decay={2}
         castShadow={false}
@@ -811,14 +868,14 @@ export default memo(function RamenScene({
         castShadow={false}
       />
 
-      {/* 6. Fill PointLight (kitchen hood warm fill) */}
+      {/* 6. Fill PointLight (kitchen hood warm fill / laptop screen spill) */}
       <pointLight
         ref={fillPointLightRef}
         position={[0.88, 1.66, -2.52]}
         color="#FFD294"
         intensity={3.6}
         distance={4.5}
-        decay={2}
+        decay={2.0}
         castShadow={false}
       />
 
@@ -827,6 +884,7 @@ export default memo(function RamenScene({
         currentProgressRef={currentProgressRef}
         headLookTargetRef={headLookTargetRef}
         headLookKeysRef={headLookKeysRef}
+        fastPanningRef={fastPanningRef}
         framing={framing}
         menuOpen={menuOpen}
         reducedMotion={reducedMotion}
@@ -846,7 +904,10 @@ export default memo(function RamenScene({
         onIntroFootstep={onIntroFootstep}
         onIntroLaptopClose={onIntroLaptopClose}
         onApproachingRamenShop={handleApproachingRamenShop}
+        onApproachingShopPrewarm={handleApproachingShopPrewarm}
         onShrinkHalfway={handleShrinkHalfway}
+        onShrinkReflectorReady={handleShrinkReflectorReady}
+        onDreamTransitionStage={onDreamTransitionStage}
       />
 
       <MenuPromptProjector
@@ -896,12 +957,23 @@ export default memo(function RamenScene({
               perfDegraded={quality?.perfDegraded}
               interiorActiveRef={interiorVisibleRef}
               reflectorActiveRef={reflectorActiveRef}
+              fastPanningRef={fastPanningRef}
+              steamBurstRef={steamBurstRef}
+              canInspectObjects={effectiveCanInspect}
+              onOpenMenuSection={onOpenMenuSection}
+              onInspectTooltip={onInspectTooltip}
+              onInspectHoverChange={onInspectHoverChange}
+              onBowlInspectSfx={onBowlInspectSfx}
+              onDarumaSfx={onDarumaSfx}
             />
             <Companions
               textures={textures}
               reducedMotion={reducedMotion}
               onCompanionSfx={onCompanionSfx}
               interiorActiveRef={interiorVisibleRef}
+              canInspectObjects={effectiveCanInspect}
+              onInspectTooltip={onInspectTooltip}
+              onInspectHoverChange={onInspectHoverChange}
             />
             <RamenChef
               textures={textures}
@@ -916,6 +988,7 @@ export default memo(function RamenScene({
               quality={quality}
               chefStirringRef={chefStirringRef}
               interiorActiveRef={interiorVisibleRef}
+              steamBurstRef={steamBurstRef}
             />
             <VolumetricShafts
               textures={textures}
