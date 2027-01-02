@@ -1246,6 +1246,53 @@
   gap: 0.34rem;
 }
 
+.ramenHUD__bottom--painting {
+  grid-row: 3;
+  justify-self: center;
+  align-self: end;
+}
+
+.ramenHUD__returnPaintingBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  height: 2.3rem;
+  padding: 0 1.05rem;
+  border: 1px solid var(--hinoki-line-strong);
+  border-radius: 9999px;
+  background: var(--lacquer-panel);
+  color: var(--washi-ink);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--lacquer-shadow);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.ramenHUD__returnPaintingBtn:hover {
+  border-color: var(--hinoki-gold-light);
+  background: var(--lacquer-bg-hover);
+  color: var(--hinoki-gold-light);
+}
+
+.ramenHUD__returnPaintingBtn:active {
+  transform: translateY(1px);
+}
+
+.ramenHUD__returnPaintingBtn:focus-visible {
+  outline: 2px solid var(--hinoki-gold);
+  outline-offset: 2px;
+}
+
 /* ---------- Object Inspection Tooltip Toast (Opaque Warm Lacquer Pill) ---------- */
 
 .ramenHUD__inspectToast {
@@ -1564,6 +1611,7 @@
   .ramenHUD__menuPrompt,
   .ramenHUD__pill,
   .ramenHUD__backBtn,
+  .ramenHUD__returnPaintingBtn,
   .ramenHUD__readMenuBtn,
   .ramenHUD__skipBtn,
   .ramenHUD__srNav,

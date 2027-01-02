@@ -487,6 +487,24 @@ export function applyOverridesToSnapshot(snapshot, overrides) {
   }
 }
 
+function overlayManualOffGithubNotes(snapshot, overrides, baseNotes = MANUAL_OFF_GITHUB_NOTES) {
+  if (!snapshot || !Array.isArray(snapshot.windows) || !snapshot.windows[0]) return snapshot
+  const removed = new Set(Array.isArray(overrides?.removed) ? overrides.removed : [])
+  const existingMap = new Map()
+  for (const entry of snapshot.windows[0].active || []) {
+    if (entry?.date) existingMap.set(entry.date, entry)
+  }
+  const missingNotes = {}
+  for (const item of baseNotes || []) {
+    if (!item?.date || removed.has(item.date)) continue
+    const cur = existingMap.get(item.date)
+    if (cur && (cur.count > 0 || cur.offGithub)) continue
+    missingNotes[item.date] = item.note || 'Off-GitHub development activity'
+  }
+  if (Object.keys(missingNotes).length === 0) return snapshot
+  return applyOverridesToSnapshot(snapshot, { added: missingNotes, removed: [] })
+}
+
 /**
  * Read the public snapshot from KV, or return the bundled fallback.
  */
@@ -507,13 +525,21 @@ export async function getPublicSnapshot(env) {
         stored.windows[0]?.active?.length > 0 &&
         stored.windows[0].total > 0
       ) {
-        return { snapshot: applyOverridesToSnapshot(stored, overrides), source: 'kv' }
+        const merged = applyOverridesToSnapshot(
+          overlayManualOffGithubNotes(stored, overrides),
+          overrides
+        )
+        return { snapshot: merged, source: 'kv' }
       }
     } catch {
       // Fall through to bundled fallback.
     }
   }
-  return { snapshot: applyOverridesToSnapshot(getBundledFallbackSnapshot(), overrides), source: 'bundled-fallback' }
+  const fallback = applyOverridesToSnapshot(
+    overlayManualOffGithubNotes(getBundledFallbackSnapshot(), overrides),
+    overrides
+  )
+  return { snapshot: fallback, source: 'bundled-fallback' }
 }
 
 export async function mutateOffGithubActivity(env, { action, date, note }) {

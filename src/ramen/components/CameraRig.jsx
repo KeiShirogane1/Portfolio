@@ -104,7 +104,7 @@ const WALK_SCAN_CURVE = new THREE.CatmullRomCurve3(
 )
 
 const TOY_RAMEN_TARGET = new THREE.Vector3(...INTRO_SHELF_LAYOUT.toyRamenTarget)
-const INTRO_FOOTSTEP_U = [0.10, 0.26, 0.42, 0.58, 0.74, 0.90]
+const INTRO_FOOTSTEP_U = [0.16, 0.33, 0.50, 0.67, 0.84]
 
 function smoothstep01(t) {
   const x = THREE.MathUtils.clamp(t, 0, 1)
@@ -465,8 +465,9 @@ export default memo(function CameraRig({
           footstepIdxRef.current < INTRO_FOOTSTEP_U.length &&
           walkU >= INTRO_FOOTSTEP_U[footstepIdxRef.current]
         ) {
+          const stepIdx = footstepIdxRef.current
           footstepIdxRef.current += 1
-          onIntroFootstep?.()
+          onIntroFootstep?.(stepIdx)
         }
 
         if (walkU >= 0.32 && !approachedReportedRef.current) {

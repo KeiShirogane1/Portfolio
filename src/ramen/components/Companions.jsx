@@ -99,7 +99,8 @@ const TAIL_CHAIN_NAMES = [
 const NO_RAYCAST = () => null
 const GLOBAL_ANIMAL_COOLDOWN = 5.0
 const INTERACTIVE_SFX_COOLDOWN_SEC = 0.35
-const PET_PULSE_DECAY_SEC = 1.4
+const PET_PULSE_DECAY_SEC = 2.2
+const TAIL_WAG_BOOST = 2.4
 const DIANA_PAW_PERIOD = 5.2
 const DIANA_PAW_ONSET = 2.8
 const SCRATCH_EULER = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -214,8 +215,8 @@ const Companions = memo(function Companions({
         phase: CAT_PLACEMENTS.luna.phaseOffset,
         style: CAT_PLACEMENTS.luna.style,
         breathRate: 1.65,
-        tailSpeed: 1.55,
-        tailAmp: 0.24,
+        tailSpeed: 1.35,
+        tailAmp: 0.085,
         earPeriodL: 4.1,
         earPeriodR: 5.5,
       },
@@ -225,8 +226,8 @@ const Companions = memo(function Companions({
         phase: CAT_PLACEMENTS.diana.phaseOffset,
         style: CAT_PLACEMENTS.diana.style,
         breathRate: 2.25,
-        tailSpeed: 2.1,
-        tailAmp: 0.30,
+        tailSpeed: 1.65,
+        tailAmp: 0.095,
         earPeriodL: 3.3,
         earPeriodR: 4.7,
       },
@@ -236,8 +237,8 @@ const Companions = memo(function Companions({
         phase: CAT_PLACEMENTS.artemis.phaseOffset,
         style: CAT_PLACEMENTS.artemis.style,
         breathRate: 1.75,
-        tailSpeed: 1.72,
-        tailAmp: 0.26,
+        tailSpeed: 1.45,
+        tailAmp: 0.24,
         earPeriodL: 4.8,
         earPeriodR: 6.1,
       },
@@ -314,6 +315,11 @@ const Companions = memo(function Companions({
   })
   const prevDianaPawCycRef = useRef(CAT_PLACEMENTS.diana.phaseOffset % DIANA_PAW_PERIOD)
   const petPulseRef = useRef({ shiba: 0, luna: 0, diana: 0, artemis: 0 })
+  const tailPhaseRef = useRef({
+    luna: CAT_PLACEMENTS.luna.phaseOffset,
+    diana: CAT_PLACEMENTS.diana.phaseOffset,
+    artemis: CAT_PLACEMENTS.artemis.phaseOffset,
+  })
   const lastInteractiveSfxRef = useRef({ shiba: -1, luna: -1, diana: -1, artemis: -1 })
   const hoveredKeysRef = useRef(new Set())
   const prevHoverReportedRef = useRef(false)
@@ -446,7 +452,7 @@ const Companions = memo(function Companions({
       }
     }
 
-    // Decay interactive pet pulses over 1.4s
+    // Decay interactive pet pulses over 2.2s
     const pulses = petPulseRef.current
     pulses.shiba = Math.max(0, pulses.shiba - dt / PET_PULSE_DECAY_SEC)
     pulses.luna = Math.max(0, pulses.luna - dt / PET_PULSE_DECAY_SEC)
@@ -590,16 +596,22 @@ const Companions = memo(function Companions({
         )
       }
 
-      // 4. Travelling sinuous S-wave across all 5 tail segments (+ joyful wag on pet)
-      const activeTailRate = tailSpeed + 6.5 * catPulse
-      const activeTailAmp = tailAmp + 0.32 * catPulse
+      // 4. Travelling sinuous S-wave across all 5 tail segments (+ moderate joyful wag on pet)
+      // Cumulative phase accumulator prevents frequency-modulation buzzing when catPulse changes.
+      const easePulse = smoothstep01(catPulse)
+      const activeTailRate = tailSpeed + TAIL_WAG_BOOST * easePulse
+      tailPhaseRef.current[key] = (tailPhaseRef.current[key] ?? phase) + dt * activeTailRate
+      const tailPhase = tailPhaseRef.current[key]
+      const isSeated = style === 'seated_adult' || style === 'seated_kitten'
+      const activeTailAmp = isSeated ? tailAmp + 0.11 * easePulse : tailAmp + 0.24 * easePulse
       for (let seg = 0; seg < TAIL_CHAIN_NAMES.length; seg += 1) {
         const tNode = nodes[TAIL_CHAIN_NAMES[seg]]
         if (!tNode?.userData?.baseTransform) continue
         const lag = seg * 0.66
         const weight = 0.72 + seg * 0.24
-        const swayZ = Math.sin(ct * activeTailRate - lag) * activeTailAmp * weight
-        const curlX = Math.cos(ct * activeTailRate * 0.68 - lag * 0.85) * (activeTailAmp * 0.64) * weight
+        const swayZ = Math.sin(tailPhase - lag) * activeTailAmp * weight
+        const rawCurl = Math.cos(tailPhase * 0.68 - lag * 0.85) * (activeTailAmp * (isSeated ? 0.42 : 0.64)) * weight
+        const curlX = isSeated ? Math.max(0, rawCurl) + (0.012 + 0.03 * easePulse) * weight * 0.35 : rawCurl
         applyLocalRotationDelta(tNode, tNode.userData.baseTransform, curlX, swayZ * 0.25, swayZ)
       }
 

@@ -18,6 +18,7 @@ import VolumetricShafts from './components/VolumetricShafts.jsx'
 import AnimeAtmosphere from './components/AnimeAtmosphere.jsx'
 import CounterMenu from './components/CounterMenu.jsx'
 import CounterRadio from './components/CounterRadio.jsx'
+import WallPainting from './components/WallPainting.jsx'
 import DarkRainyBedroom from './components/DarkRainyBedroom.jsx'
 import RamenEffects from './components/RamenEffects.jsx'
 
@@ -54,14 +55,14 @@ const SPOT_TARGET_SHOP_LOOKOUT = new THREE.Vector3(0.35, 1.22, -2.42)
 const FILL_POS_SHOP_INT = new THREE.Vector3(0.36, 1.78, -2.42)
 const FILL_POS_SHOP_LOOKOUT = new THREE.Vector3(0.18, 1.78, -2.35)
 
-function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, introPhase }) {
+function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, paintingActive, introPhase }) {
   const { camera, size } = useThree()
 
   useFrame(() => {
     const el = menuPromptRef?.current
     if (!el) return
 
-    if (!canInspectMenu || menuOpen || introPhase !== 'shelf_ready') {
+    if (!canInspectMenu || menuOpen || paintingActive || introPhase !== 'shelf_ready') {
       if (el.style.opacity !== '0') {
         el.style.opacity = '0'
         el.style.pointerEvents = 'none'
@@ -240,6 +241,8 @@ export default memo(function RamenScene({
   scrollProgress = 0,
   menuOpen,
   menuPhase,
+  paintingPhase = 'closed',
+  paintingActive = false,
   canInspectMenu,
   canInspectObjects,
   canInteractRadio = false,
@@ -258,6 +261,11 @@ export default memo(function RamenScene({
   onMenuLiftComplete,
   onMenuReturnComplete,
   onFlipbookProgress,
+  onOpenPainting,
+  onClosePainting,
+  onPaintingLiftComplete,
+  onPaintingReturnComplete,
+  onPaintingHoverChange,
   onProgressSnapshot,
   onPassNoren,
   onToggleRadio,
@@ -971,7 +979,7 @@ export default memo(function RamenScene({
   const effectiveCanInspect =
     canInspectObjects !== undefined
       ? Boolean(canInspectObjects)
-      : Boolean(canInspectMenu && !menuOpen && introPhase === 'shelf_ready')
+      : Boolean(canInspectMenu && !menuOpen && !paintingActive && introPhase === 'shelf_ready')
 
   return (
     <>
@@ -1079,6 +1087,7 @@ export default memo(function RamenScene({
         menuPromptRef={menuPromptRef}
         canInspectMenu={canInspectMenu}
         menuOpen={menuOpen}
+        paintingActive={paintingActive}
         introPhase={introPhase}
       />
 
@@ -1166,7 +1175,7 @@ export default memo(function RamenScene({
               radioPlaying={radioPlaying}
               trackIndex={trackIndex}
               scrollProgress={scrollProgress}
-              canInteract={canInteractRadio && !menuOpen}
+              canInteract={canInteractRadio && !menuOpen && !paintingActive}
               menuOpen={menuOpen}
               reducedMotion={reducedMotion}
               onToggleRadio={onToggleRadio}
@@ -1177,7 +1186,7 @@ export default memo(function RamenScene({
               textures={textures}
               menuOpen={menuOpen}
               menuPhase={menuPhase}
-              canInspectMenu={canInspectMenu}
+              canInspectMenu={canInspectMenu && !paintingActive}
               onOpenMenu={onOpenMenu}
               onToggleMenu={onToggleMenu}
               onCloseMenu={onCloseMenu}
@@ -1186,6 +1195,16 @@ export default memo(function RamenScene({
               onFlipbookProgress={onFlipbookProgress}
               onHoverChange={onMenuHoverChange}
               reducedMotion={reducedMotion}
+            />
+            <WallPainting
+              paintingPhase={paintingPhase}
+              canInspectObjects={effectiveCanInspect}
+              reducedMotion={reducedMotion}
+              onOpenPainting={onOpenPainting}
+              onClosePainting={onClosePainting}
+              onPaintingLiftComplete={onPaintingLiftComplete}
+              onPaintingReturnComplete={onPaintingReturnComplete}
+              onHoverChange={onPaintingHoverChange}
             />
           </group>
 

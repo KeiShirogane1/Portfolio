@@ -30,6 +30,7 @@ export default function RamenExperience() {
   const headLookTargetRef = useRef({ yaw: 0, pitch: 0 })
   const headLookKeysRef = useRef({ left: false, right: false })
   const menuPhaseRef = useRef('closed')
+  const paintingPhaseRef = useRef('closed')
   const canvasRectRef = useRef(null)
   const hudProgressRef = useRef(null)
   const hudProgressFillRef = useRef(null)
@@ -70,6 +71,7 @@ export default function RamenExperience() {
   const [canInspectMenu, setCanInspectMenu] = useState(false)
   const [canInteractRadio, setCanInteractRadio] = useState(false)
   const [menuPhase, setMenuPhase] = useState('closed')
+  const [paintingPhase, setPaintingPhase] = useState('closed')
   const [radioState, setRadioState] = useState(() => ({
     soundEnabled: true,
     radioPlaying: true,
@@ -96,7 +98,9 @@ export default function RamenExperience() {
   )
 
   const menuActive = menuPhase !== 'closed'
-  const canInspectObjects = canInspectMenu && !menuActive && introPhase === 'shelf_ready'
+  const paintingActive = paintingPhase !== 'closed'
+  const canInspectObjects =
+    canInspectMenu && !menuActive && !paintingActive && introPhase === 'shelf_ready'
 
   const clearHeadLookKeys = useCallback(() => {
     headLookKeysRef.current.left = false
@@ -114,9 +118,13 @@ export default function RamenExperience() {
   const syncCursor = useCallback(() => {
     const wrap = canvasWrapRef.current
     if (!wrap) return
+    const paintingCanCursor =
+      paintingPhaseRef.current === 'closed' ||
+      (paintingPhaseRef.current === 'open' && inspectHoverSourcesRef.current.has('painting'))
     const active =
       introPhaseRef.current === 'shelf_ready' &&
       menuPhaseRef.current === 'closed' &&
+      paintingCanCursor &&
       inspectHoverSourcesRef.current.size > 0
     wrap.style.cursor = active ? 'pointer' : ''
   }, [])
@@ -145,6 +153,11 @@ export default function RamenExperience() {
 
   const handleRadioHoverChange = useCallback(
     (hovered) => handleInspectHoverChange('radio', hovered),
+    [handleInspectHoverChange]
+  )
+
+  const handlePaintingHoverChange = useCallback(
+    (hovered) => handleInspectHoverChange('painting', hovered),
     [handleInspectHoverChange]
   )
 
@@ -190,6 +203,11 @@ export default function RamenExperience() {
     setMenuPhase(nextPhase)
   }, [])
 
+  const commitPaintingPhase = useCallback((nextPhase) => {
+    paintingPhaseRef.current = nextPhase
+    setPaintingPhase(nextPhase)
+  }, [])
+
   useEffect(() => {
     menuPhaseRef.current = menuPhase
     if (menuPhase !== 'closed') {
@@ -199,6 +217,18 @@ export default function RamenExperience() {
     }
     syncCursor()
   }, [menuPhase, clearHeadLookKeys, clearInspectTooltip, syncCursor])
+
+  useEffect(() => {
+    paintingPhaseRef.current = paintingPhase
+    if (paintingPhase !== 'closed') {
+      clearHeadLookKeys()
+      clearInspectTooltip()
+      if (paintingPhase !== 'open') {
+        inspectHoverSourcesRef.current.clear()
+      }
+    }
+    syncCursor()
+  }, [paintingPhase, clearHeadLookKeys, clearInspectTooltip, syncCursor])
 
   const framing = useMemo(
     () => computeRamenFraming(size.width, size.height),
@@ -342,6 +372,17 @@ export default function RamenExperience() {
       }
       if (prev === 'returning') {
         menuPhaseRef.current = 'closed'
+        return 'closed'
+      }
+      return prev
+    })
+    setPaintingPhase((prev) => {
+      if (prev === 'lifting') {
+        paintingPhaseRef.current = 'open'
+        return 'open'
+      }
+      if (prev === 'returning') {
+        paintingPhaseRef.current = 'closed'
         return 'closed'
       }
       return prev
@@ -502,8 +543,45 @@ export default function RamenExperience() {
     }
   }, [reducedMotion, menuPhase, handleFlipbookProgress])
 
+  const closePainting = useCallback(() => {
+    const phase = paintingPhaseRef.current
+    if (phase === 'open' || phase === 'lifting') {
+      audioRef.current?.playMenuLift(false)
+      commitPaintingPhase(reducedMotion ? 'closed' : 'returning')
+    }
+  }, [reducedMotion, commitPaintingPhase])
+
+  const openPainting = useCallback(() => {
+    if (introPhaseRef.current !== 'shelf_ready') return
+    if (menuPhaseRef.current !== 'closed') return
+    if (currentProgressRef.current < 0.80) return
+    const phase = paintingPhaseRef.current
+    if (phase === 'closed' || phase === 'returning') {
+      clearHeadLookKeys()
+      audioRef.current?.playMenuLift(true)
+      commitPaintingPhase(reducedMotion ? 'open' : 'lifting')
+    }
+  }, [reducedMotion, clearHeadLookKeys, commitPaintingPhase])
+
+  const handlePaintingLiftComplete = useCallback(() => {
+    setPaintingPhase((prev) => {
+      if (prev !== 'lifting') return prev
+      paintingPhaseRef.current = 'open'
+      return 'open'
+    })
+  }, [])
+
+  const handlePaintingReturnComplete = useCallback(() => {
+    setPaintingPhase((prev) => {
+      if (prev !== 'returning') return prev
+      paintingPhaseRef.current = 'closed'
+      return 'closed'
+    })
+  }, [])
+
   const beginMenuOpen = useCallback(() => {
     if (introPhaseRef.current !== 'shelf_ready') return
+    closePainting()
     headLookTargetRef.current.yaw = 0
     headLookTargetRef.current.pitch = 0
     if (targetProgressRef.current < 1) {
@@ -517,7 +595,7 @@ export default function RamenExperience() {
       }
       commitMenuPhase(reducedMotion ? 'open' : 'lifting')
     }
-  }, [reducedMotion, commitMenuPhase, handleFlipbookProgress])
+  }, [reducedMotion, closePainting, commitMenuPhase, handleFlipbookProgress])
 
   const openMenu = useCallback(() => {
     if (introPhaseRef.current !== 'shelf_ready') return
@@ -583,10 +661,11 @@ export default function RamenExperience() {
       headLookTargetRef.current.pitch = 0
       if (clamped < 0.8) {
         closeMenu()
+        closePainting()
       }
       targetProgressRef.current = clamped
     },
-    [closeMenu]
+    [closeMenu, closePainting]
   )
 
   const handleToggleSound = useCallback(async () => {
@@ -686,12 +765,14 @@ export default function RamenExperience() {
 
       if (clamped < 0.78 && targetProgressRef.current < 0.78) {
         closeMenu()
+        closePainting()
       }
     },
-    [closeMenu, clearHeadLookKeys, clearInspectTooltip, syncCursor]
+    [closeMenu, closePainting, clearHeadLookKeys, clearInspectTooltip, syncCursor]
   )
 
   const handleSkipIntro = useCallback(() => {
+    commitPaintingPhase('closed')
     introPhaseRef.current = 'shelf_ready'
     setIntroPhase('shelf_ready')
     targetProgressRef.current = 0
@@ -711,6 +792,7 @@ export default function RamenExperience() {
 
   const handleReplayIntro = useCallback(() => {
     commitMenuPhase('closed')
+    commitPaintingPhase('closed')
     handleFlipbookProgress(null)
     targetProgressRef.current = 0
     currentProgressRef.current = 0
@@ -730,6 +812,7 @@ export default function RamenExperience() {
     setIntroPhase(nextPhase)
   }, [
     commitMenuPhase,
+    commitPaintingPhase,
     handleFlipbookProgress,
     clearHeadLookKeys,
     clearInspectTooltip,
@@ -751,6 +834,7 @@ export default function RamenExperience() {
       e.preventDefault()
       if (introPhaseRef.current !== 'shelf_ready') return
       if (menuPhaseRef.current !== 'closed') return
+      if (paintingPhaseRef.current !== 'closed') return
 
       const unitScale =
         e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? window.innerHeight : 1
@@ -777,9 +861,20 @@ export default function RamenExperience() {
       if (introPhaseRef.current !== 'shelf_ready') return
 
       if (e.key === 'Escape') {
+        if (e.defaultPrevented || document.querySelector('[aria-labelledby="offcal-title"]')) {
+          return
+        }
         if (menuPhaseRef.current === 'open' || menuPhaseRef.current === 'lifting') {
           e.preventDefault()
           closeMenu()
+          return
+        }
+        if (document.querySelector('#ramen-sound-mixer')) {
+          return
+        }
+        if (paintingPhaseRef.current === 'open' || paintingPhaseRef.current === 'lifting') {
+          e.preventDefault()
+          closePainting()
         }
         return
       }
@@ -790,6 +885,7 @@ export default function RamenExperience() {
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
+        paintingPhaseRef.current === 'closed' &&
         currentProgressRef.current >= 0.80
       ) {
         e.preventDefault()
@@ -797,7 +893,7 @@ export default function RamenExperience() {
         return
       }
 
-      if (menuPhaseRef.current !== 'closed') return
+      if (menuPhaseRef.current !== 'closed' || paintingPhaseRef.current !== 'closed') return
 
       const isHeadTurnActive = currentProgressRef.current >= 0.88 && menuPhaseRef.current === 'closed'
       if (isHeadTurnActive) {
@@ -883,13 +979,14 @@ export default function RamenExperience() {
       window.removeEventListener('blur', clearHeadLookKeys)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [closeMenu, toggleMenu, clearHeadLookKeys])
+  }, [closeMenu, closePainting, toggleMenu, clearHeadLookKeys])
 
   // Pointer drag + parallax handlers on canvasWrap
   const handlePointerDown = (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
     if (introPhaseRef.current !== 'shelf_ready') return
     if (menuPhaseRef.current !== 'closed') return
+    if (paintingPhaseRef.current !== 'closed') return
     dragStateRef.current = {
       activeId: e.pointerId,
       startX: e.clientX,
@@ -916,7 +1013,7 @@ export default function RamenExperience() {
 
     const drag = dragStateRef.current
     if (drag.activeId !== e.pointerId) return
-    if (menuPhaseRef.current !== 'closed') return
+    if (menuPhaseRef.current !== 'closed' || paintingPhaseRef.current !== 'closed') return
 
     const isHeadTurnActive = currentProgressRef.current >= 0.88 && menuPhaseRef.current === 'closed'
 
@@ -1018,6 +1115,9 @@ export default function RamenExperience() {
         hasObject(name) {
           return Boolean(sceneRef.current?.getObjectByName(name))
         },
+        getPaintingPhase() {
+          return paintingPhaseRef.current
+        },
         projectWorldPoint(x, y, z) {
           const cam = cameraRef.current
           const rect = canvasWrapRef.current?.getBoundingClientRect()
@@ -1105,6 +1205,8 @@ export default function RamenExperience() {
             scrollProgress={canInteractRadio && !menuActive ? 0.62 : 0}
             menuOpen={menuActive}
             menuPhase={menuPhase}
+            paintingPhase={paintingPhase}
+            paintingActive={paintingActive}
             canInspectMenu={canInspectMenu}
             canInspectObjects={canInspectObjects}
             canInteractRadio={canInteractRadio}
@@ -1130,6 +1232,11 @@ export default function RamenExperience() {
             onMenuLiftComplete={handleMenuLiftComplete}
             onMenuReturnComplete={handleMenuReturnComplete}
             onFlipbookProgress={handleFlipbookProgress}
+            onOpenPainting={openPainting}
+            onClosePainting={closePainting}
+            onPaintingLiftComplete={handlePaintingLiftComplete}
+            onPaintingReturnComplete={handlePaintingReturnComplete}
+            onPaintingHoverChange={handlePaintingHoverChange}
             onProgressSnapshot={handleProgressSnapshot}
             onPassNoren={handlePassNoren}
             onToggleRadio={handleToggleRadio}
@@ -1169,6 +1276,8 @@ export default function RamenExperience() {
         progressFillRef={hudProgressFillRef}
         menuPromptRef={menuPromptRef}
         menuOpen={menuActive}
+        paintingPhase={paintingPhase}
+        paintingActive={paintingActive}
         inspectTooltip={inspectTooltip}
         soundEnabled={radioState.soundEnabled}
         radioState={radioState}
@@ -1179,6 +1288,7 @@ export default function RamenExperience() {
         onBackToShelf={handleBackToShelf}
         onOpenMenu={openMenu}
         onToggleMenu={toggleMenu}
+        onClosePainting={closePainting}
         onToggleSound={handleToggleSound}
         onVolumeChange={handleVolumeChange}
         onUnlockAudio={handleUnlockAudio}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CONTRIBUTION_WINDOWS } from '../data/contributions-years.js'
 
 const MONTHS = [
@@ -16,7 +16,7 @@ const MONTHS = [
   'December'
 ]
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const YEARS = [2023, 2024, 2025, 2026]
+const YEARS = [2023, 2024, 2025, 2026, 2027]
 const CODE_SHA256 = '4a78d2105f3db807fd6d46c8ac3b95115af74bee1e656886de2301455149acc6'
 export const LOCAL_OVERRIDES_KEY = 'portfolio:off-github-overrides:v1'
 
@@ -120,14 +120,16 @@ export default function OffActivityModal({ open, onClose }) {
   const [statusKind, setStatusKind] = useState('info')
   const [busy, setBusy] = useState(false)
   const [lastUndoAction, setLastUndoAction] = useState(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return undefined
     const currentWin = window.__portfolioActiveWindow || CONTRIBUTION_WINDOWS[0]
     setLiveWindow(currentWin)
-    const endIso = currentWin?.windowEnd || '2026-11-29'
-    const y = Number(endIso.slice(0, 4)) || 2026
-    const m = (Number(endIso.slice(5, 7)) || 11) - 1
+    const endIso = currentWin?.windowEnd || '2027-01-02'
+    const y = Number(endIso.slice(0, 4)) || 2027
+    const m = (Number(endIso.slice(5, 7)) || 1) - 1
     setYear(y)
     setMonth(m)
     setSelectedDate(endIso)
@@ -141,15 +143,19 @@ export default function OffActivityModal({ open, onClose }) {
       }
     }
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onCloseRef.current?.()
+      }
     }
     window.addEventListener('portfolio:contributions-updated', onUpdated)
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.removeEventListener('portfolio:contributions-updated', onUpdated)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [open, onClose])
+  }, [open])
 
   const dayMap = useMemo(() => {
     const map = new Map()
@@ -196,7 +202,7 @@ export default function OffActivityModal({ open, onClose }) {
       nextY = Math.max(2023, year - 1)
     } else if (nextM > 11) {
       nextM = 0
-      nextY = Math.min(2026, year + 1)
+      nextY = Math.min(2027, year + 1)
     }
     setYear(nextY)
     setMonth(nextM)
@@ -227,7 +233,7 @@ export default function OffActivityModal({ open, onClose }) {
       const hadOffGithubBefore = Boolean(dayMap.get(targetDate)?.offGithub)
       const previousNote = dayMap.get(targetDate)?.note || 'Off-GitHub local coding & design activity'
 
-      // 1. Update local overrides immediately so both localhost and live tabs stay synced.
+      // 1. Update local overrides and live calendar immediately so localhost and live tabs stay synced.
       const overrides = readLocalOverrides()
       if (action === 'add') {
         overrides.added[targetDate] = cleanNote
@@ -240,12 +246,28 @@ export default function OffActivityModal({ open, onClose }) {
       }
       writeLocalOverrides(overrides)
 
-      // 2. Persist to Cloudflare KV endpoint when running on Cloudflare Worker.
-      let serverWindow = null
+      const optimisticWindow = applyClientOverrides(liveWindow, overrides)
+      window.__portfolioActiveWindow = optimisticWindow
+      setLiveWindow(optimisticWindow)
+      try {
+        window.sessionStorage.removeItem('portfolio:contributions:v4')
+      } catch {
+        // ignore
+      }
+      window.dispatchEvent(
+        new CustomEvent('portfolio:contributions-updated', {
+          detail: { window: optimisticWindow, overrides }
+        })
+      )
+
+      // 2. Persist to Cloudflare KV endpoint when running on Cloudflare Worker (bounded timeout for local Vite preview).
+      const controller = new AbortController()
+      const fetchTimer = window.setTimeout(() => controller.abort(), 1500)
       try {
         const res = await fetch('/api/contributions/off-github', {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             code: String(code).trim(),
             action,
@@ -255,27 +277,22 @@ export default function OffActivityModal({ open, onClose }) {
         })
         if (res.ok) {
           const json = await res.json()
-          if (json?.snapshot?.windows?.[0]) {
-            serverWindow = json.snapshot.windows[0]
+          const serverWindow = json?.snapshot?.windows?.[0]
+          if (serverWindow) {
+            window.__portfolioActiveWindow = serverWindow
+            setLiveWindow(serverWindow)
+            window.dispatchEvent(
+              new CustomEvent('portfolio:contributions-updated', {
+                detail: { window: serverWindow, overrides }
+              })
+            )
           }
         }
       } catch {
-        // Local Vite dev fallback: localOverrides handles it cleanly.
+        // Local Vite dev/preview fallback: optimisticWindow + localOverrides already applied cleanly.
+      } finally {
+        window.clearTimeout(fetchTimer)
       }
-
-      const nextWindow = serverWindow || applyClientOverrides(liveWindow, overrides)
-      window.__portfolioActiveWindow = nextWindow
-      setLiveWindow(nextWindow)
-      try {
-        window.sessionStorage.removeItem('portfolio:contributions:v4')
-      } catch {
-        // ignore
-      }
-      window.dispatchEvent(
-        new CustomEvent('portfolio:contributions-updated', {
-          detail: { window: nextWindow, overrides }
-        })
-      )
 
       if (!isUndo) {
         setLastUndoAction({

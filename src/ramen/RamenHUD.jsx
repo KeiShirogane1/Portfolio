@@ -170,6 +170,8 @@ export default memo(function RamenHUD({
   progressFillRef,
   menuPromptRef,
   menuOpen = false,
+  paintingPhase = 'closed',
+  paintingActive = false,
   inspectTooltip = null,
   soundEnabled = true,
   radioState = null,
@@ -180,6 +182,7 @@ export default memo(function RamenHUD({
   onBackToShelf,
   onOpenMenu,
   onToggleMenu,
+  onClosePainting,
   onToggleSound,
   onVolumeChange,
   onUnlockAudio,
@@ -226,7 +229,7 @@ export default memo(function RamenHUD({
   const volumes = volumesProp ?? radioState?.volumes ?? DEFAULT_MIXER_VOLUMES
 
   useLayoutEffect(() => {
-    if (menuOpen || !isShelfReady || isSeated) return
+    if (menuOpen || paintingActive || !isShelfReady || isSeated) return
     const val = Math.max(0, Math.min(1, currentProgressRef?.current ?? progress))
     const bar = localProgressRef.current
     const fill = localProgressFillRef.current
@@ -237,16 +240,16 @@ export default memo(function RamenHUD({
     if (fill) {
       fill.style.transform = `scaleX(${val.toFixed(4)})`
     }
-  }, [menuOpen, isShelfReady, isSeated, currentProgressRef, progress])
+  }, [menuOpen, paintingActive, isShelfReady, isSeated, currentProgressRef, progress])
 
   useEffect(() => {
-    if (menuOpen || !isShelfReady) {
+    if (menuOpen || paintingActive || !isShelfReady) {
       setMixerOpen(false)
     }
-  }, [menuOpen, isShelfReady])
+  }, [menuOpen, paintingActive, isShelfReady])
 
   useEffect(() => {
-    if (!mixerOpen || menuOpen) return undefined
+    if (!mixerOpen || menuOpen || paintingActive) return undefined
     const handlePointerDown = (e) => {
       const target = e.target
       if (mixerRef.current?.contains(target)) return
@@ -255,12 +258,16 @@ export default memo(function RamenHUD({
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
     return () => document.removeEventListener('pointerdown', handlePointerDown, true)
-  }, [mixerOpen, menuOpen])
+  }, [mixerOpen, menuOpen, paintingActive])
 
   useEffect(() => {
-    if (!mixerOpen || menuOpen) return undefined
+    if (!mixerOpen || menuOpen || paintingActive) return undefined
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !document.querySelector('[aria-labelledby="offcal-title"]')
+      ) {
         e.preventDefault()
         setMixerOpen(false)
         gearTriggerRef.current?.focus()
@@ -268,7 +275,7 @@ export default memo(function RamenHUD({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mixerOpen, menuOpen])
+  }, [mixerOpen, menuOpen, paintingActive])
 
   const handleGearClick = useCallback(() => {
     const nextOpen = !mixerOpen
@@ -406,7 +413,7 @@ export default memo(function RamenHUD({
               <GearIcon />
             </button>
 
-            {mixerOpen && !menuOpen && (
+            {mixerOpen && !menuOpen && !paintingActive && (
               <div
                 id="ramen-sound-mixer"
                 ref={mixerRef}
@@ -532,7 +539,7 @@ export default memo(function RamenHUD({
         )}
       </header>
 
-      {isShelfReady && canInspectMenu && !menuOpen && (
+      {isShelfReady && canInspectMenu && !menuOpen && !paintingActive && (
         <button
           ref={menuPromptRef}
           type="button"
@@ -561,7 +568,7 @@ export default memo(function RamenHUD({
         </div>
       )}
 
-      {isShelfReady && !menuOpen && inspectTooltip?.title && (
+      {isShelfReady && !menuOpen && !paintingActive && inspectTooltip?.title && (
         <div
           key={inspectTooltip.nonce || inspectTooltip.id}
           className="ramenHUD__inspectToast"
@@ -598,7 +605,21 @@ export default memo(function RamenHUD({
         </footer>
       )}
 
-      {isShelfReady && !menuOpen && !isSeated && (
+      {isShelfReady && !menuOpen && paintingPhase === 'open' && (
+        <footer className="ramenHUD__bottom ramenHUD__bottom--painting">
+          <button
+            type="button"
+            className="ramenHUD__returnPaintingBtn"
+            data-return-painting="true"
+            onClick={onClosePainting}
+          >
+            <span aria-hidden="true">←</span>
+            <span>Return Painting (Esc)</span>
+          </button>
+        </footer>
+      )}
+
+      {isShelfReady && !menuOpen && !paintingActive && !isSeated && (
         <footer className="ramenHUD__bottom ramenHUD__bottom--shelf">
           <div className="ramenHUD__actions">
             <button
@@ -635,7 +656,7 @@ export default memo(function RamenHUD({
         </footer>
       )}
 
-      {isShelfReady && !menuOpen && isSeated && (
+      {isShelfReady && !menuOpen && !paintingActive && isSeated && (
         <footer className="ramenHUD__bottom ramenHUD__bottom--seated">
           <div className="ramenHUD__seatedLeft">
             <button

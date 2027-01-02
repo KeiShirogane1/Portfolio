@@ -140,6 +140,7 @@ const ZONE_SPECS = [
   { name: 'KitchenPrepShelf', category: 'interior' },
   { name: 'SteamWisps', category: 'interior' },
   { name: 'CounterRadio', category: 'interior' },
+  { name: 'WallPainting', category: 'interior' },
   { name: 'ShibaRonin', category: 'interior', fallbacks: ['Companion_ShibaRonin'] },
   { name: 'LunaCat', category: 'interior', fallbacks: ['Companion_LunaCat'] },
   { name: 'DianaCat', category: 'interior', fallbacks: ['Companion_DianaCat'] },
@@ -372,6 +373,11 @@ export default memo(function ViewConeCuller({
       }
 
       if (z.category === 'shadow_guarded' && shadowGuardExempt) {
+        z.obj.visible = true
+        continue
+      }
+
+      if (z.obj.userData?.keepVisible) {
         z.obj.visible = true
         continue
       }

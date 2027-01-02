@@ -103,6 +103,18 @@ export const MENU_REST_POS = [0.10, 0.86, -2.62]
 
 export const MENU_LIFT_DURATION_MS = 420
 
+export const WALL_PAINTING_REST_POS = [1.200, 1.50, -0.58]
+
+export const WALL_PAINTING_REST_ROT = [0, -Math.PI / 2, 0]
+
+export const WALL_PAINTING_DIMS = {
+  frameWidth: 0.48,
+  frameHeight: 0.72,
+  frameDepth: 0.022,
+  artWidth: 0.315,
+  artHeight: 0.56,
+}
+
 export const PREP_STATION = {
   boardPos: [1.01, 0.84, -3.32],
   boardSize: [0.22, 0.028, 0.36],

@@ -4,19 +4,25 @@ import { projects } from '../../data/projects.js'
 import { skillCategories } from '../../data/skills.js'
 import { experience, internshipWork, education } from '../../data/experience.js'
 import { certifications } from '../../data/certifications.js'
-import { CONTRIBUTION_WINDOWS } from '../../data/contributions-years.js'
+import { CONTRIBUTION_META, CONTRIBUTION_WINDOWS } from '../../data/contributions-years.js'
+import { MANUAL_OFF_GITHUB_NOTES } from '../../data/off-github-notes.js'
 import { aiIntro, experiments } from '../../data/ai.js'
+import OffActivityModal, {
+  applyClientOverrides,
+  readLocalOverrides,
+} from '../../components/OffActivityModal.jsx'
 import '../../styles/oshinagaki.css'
 
 const SNAPSHOT_CACHE_KEY = 'portfolio:contributions:v4'
 const SNAPSHOT_CACHE_TTL_MS = 15 * 60 * 1000
-const LOCAL_OVERRIDES_KEY = 'portfolio:off-github-overrides:v1'
 const FLIP_DURATION_MS = 420
 const WHEEL_DEBOUNCE_MS = 260
 const SWIPE_THRESHOLD_PX = 42
+const PORTRAIT_HOLD_MS = 3000
+const PORTRAIT_FADE_MS = 950
 const DAY_MS = 86400000
-const HEATMAP_WEEKS = 20
 const HEATMAP_LEVEL_CLASSES = ['is-0', 'is-1', 'is-2', 'is-3', 'is-4']
+const WEEKDAY_ROWS = CONTRIBUTION_META.weekdayLabels || ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const SPREADS = [
   { id: 'cover', num: '01', course: '一の膳', label: 'Cover & About', jp: '表紙・紹介' },
@@ -37,66 +43,46 @@ function isValidSnapshot(data) {
   )
 }
 
-function readLocalOverrides() {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_OVERRIDES_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    const hasAdded = parsed?.added && Object.keys(parsed.added).length > 0
-    const hasRemoved = Array.isArray(parsed?.removed) && parsed.removed.length > 0
-    if (!hasAdded && !hasRemoved) return null
-    return {
-      added: parsed?.added && typeof parsed.added === 'object' ? parsed.added : {},
-      removed: Array.isArray(parsed?.removed) ? parsed.removed : [],
-    }
-  } catch {
-    return null
+function hydrateContributionWindow(windowObj) {
+  if (!windowObj || !Array.isArray(windowObj.active)) return windowObj
+  const existingMap = new Map()
+  for (const entry of windowObj.active) {
+    if (entry?.date) existingMap.set(entry.date, entry)
   }
+  const missingManual = {}
+  for (const item of MANUAL_OFF_GITHUB_NOTES) {
+    if (!item?.date) continue
+    const cur = existingMap.get(item.date)
+    if (cur && (cur.count > 0 || cur.offGithub)) continue
+    missingManual[item.date] = item.note || 'Off-GitHub development activity'
+  }
+  const withManual =
+    Object.keys(missingManual).length > 0
+      ? applyClientOverrides(windowObj, { added: missingManual, removed: [] })
+      : windowObj
+  const overrides = typeof window !== 'undefined' ? readLocalOverrides() : { added: {}, removed: [] }
+  return applyClientOverrides(withManual, overrides)
 }
 
-function applyOverrides(windowObj) {
-  const overrides = typeof window !== 'undefined' ? readLocalOverrides() : null
-  if (!overrides || !windowObj || !Array.isArray(windowObj.active)) return windowObj
-
-  const removed = new Set(overrides.removed)
-  const byDate = new Map()
-  for (const entry of windowObj.active) {
-    if (!entry?.date) continue
-    if (entry.offGithub && removed.has(entry.date)) continue
-    byDate.set(entry.date, { ...entry })
-  }
-
-  for (const [date, note] of Object.entries(overrides.added)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || removed.has(date)) continue
-    const existing = byDate.get(date)
-    if (existing && existing.count > 0) continue
-    byDate.set(date, {
-      date,
-      weekday: new Date(`${date}T00:00:00Z`).getUTCDay(),
-      count: 0,
-      level: 0,
-      offGithub: true,
-      note: String(note || 'Off-GitHub local coding & design activity').slice(0, 180),
-    })
-  }
-
-  const active = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
-  return {
-    ...windowObj,
-    activeDays: active.filter((e) => e.count > 0).length,
-    offGithubDays: active.filter((e) => e.offGithub).length,
-    active,
-  }
+function parseISO(iso) {
+  return new Date(`${iso}T00:00:00Z`)
 }
 
 function formatShortDate(iso) {
   if (!iso) return ''
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {
+  return parseISO(iso).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     timeZone: 'UTC',
   })
+}
+
+function dayTitle(day) {
+  if (day.offGithub) {
+    return `${formatShortDate(day.date)} — ${day.note || 'Off-GitHub activity'}`
+  }
+  return `${day.count} contribution${day.count === 1 ? '' : 's'} on ${formatShortDate(day.date)}`
 }
 
 function summarizeYears(active = []) {
@@ -111,52 +97,78 @@ function summarizeYears(active = []) {
     .map(([year, total]) => ({ year, total }))
 }
 
-function buildRecentHeatmap(windowObj, weeksCount = HEATMAP_WEEKS) {
-  if (!windowObj?.windowEnd) return { cells: [], rangeLabel: '' }
-  const endDate = new Date(`${windowObj.windowEnd}T00:00:00Z`)
-  if (Number.isNaN(endDate.getTime())) return { cells: [], rangeLabel: '' }
+function buildBlocks(windowObj) {
+  if (!windowObj?.windowStart || !windowObj?.windowEnd) return []
 
-  const activeMap = new Map()
-  for (const entry of windowObj.active || []) {
-    if (entry?.date) activeMap.set(entry.date, entry)
+  const counts = new Map()
+  const levels = new Map()
+  const notes = new Map()
+  for (const day of windowObj.active || []) {
+    if (!day?.date) continue
+    counts.set(day.date, day.count || 0)
+    levels.set(day.date, day.level || 0)
+    if (day.offGithub) notes.set(day.date, day.note || 'Off-GitHub activity')
   }
 
-  const endSundayMs = endDate.getTime() - endDate.getUTCDay() * DAY_MS
-  const startMs = endSundayMs - (weeksCount - 1) * 7 * DAY_MS
-  const endMs = endDate.getTime()
-  const cells = []
+  const windowStart = parseISO(windowObj.windowStart)
+  const windowEnd = parseISO(windowObj.windowEnd)
+  if (Number.isNaN(windowStart.getTime()) || Number.isNaN(windowEnd.getTime())) return []
 
-  for (let col = 0; col < weeksCount; col += 1) {
-    for (let row = 0; row < 7; row += 1) {
-      const cellMs = startMs + (col * 7 + row) * DAY_MS
-      const iso = new Date(cellMs).toISOString().slice(0, 10)
-      if (cellMs > endMs) {
-        cells.push({ key: iso, empty: true, stateClass: 'is-empty', title: '' })
-        continue
+  const lastYear = windowEnd.getUTCFullYear()
+  const blocks = []
+
+  for (let year = windowStart.getUTCFullYear(); year <= lastYear; year += 1) {
+    const yearStart = new Date(Date.UTC(year, 0, 1))
+    const yearEnd = new Date(Date.UTC(year, 11, 31))
+    const from = yearStart < windowStart ? windowStart : yearStart
+    const to = yearEnd > windowEnd ? windowEnd : yearEnd
+
+    const weeks = []
+    let week = null
+    for (let d = new Date(from); d <= to; d = new Date(d.getTime() + DAY_MS)) {
+      const iso = d.toISOString().slice(0, 10)
+      const weekday = d.getUTCDay()
+      if (!week || weekday === 0) {
+        week = { start: iso, days: Array(7).fill(null) }
+        weeks.push(week)
       }
-      const entry = activeMap.get(iso)
-      const count = Number(entry?.count || 0)
-      const level = Math.max(0, Math.min(4, Number(entry?.level || 0)))
-      const offGithub = Boolean(entry?.offGithub)
-      const stateClass = offGithub ? 'is-off' : HEATMAP_LEVEL_CLASSES[level]
-      const title = offGithub
-        ? `${formatShortDate(iso)} — ${entry?.note || 'Off-GitHub activity'}`
-        : `${count} contribution${count === 1 ? '' : 's'} on ${formatShortDate(iso)}`
-
-      cells.push({
-        key: iso,
-        empty: false,
-        stateClass,
-        title,
-      })
+      week.days[weekday] = {
+        date: iso,
+        count: counts.get(iso) || 0,
+        level: levels.get(iso) || 0,
+        offGithub: notes.has(iso),
+        note: notes.get(iso) || '',
+      }
     }
+    if (!weeks.length) continue
+
+    const hasWork = (w) => w.days.some((day) => day && (day.count > 0 || day.offGithub))
+    let first = weeks.findIndex(hasWork)
+    if (first < 0) first = 0
+    let last = weeks.length - 1
+    if (year !== lastYear) {
+      while (last > first && !hasWork(weeks[last])) last -= 1
+    }
+
+    const kept = weeks.slice(first, last + 1)
+    const months = []
+    let previousMonth = ''
+    kept.forEach((w, column) => {
+      const firstDay = w.days.find(Boolean)
+      if (!firstDay) return
+      const monthKey = firstDay.date.slice(0, 7)
+      if (monthKey === previousMonth) return
+      previousMonth = monthKey
+      months.push({
+        label: parseISO(firstDay.date).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
+        column,
+      })
+    })
+
+    blocks.push({ year, weeks: kept, months })
   }
 
-  const startIso = new Date(startMs).toISOString().slice(0, 10)
-  return {
-    cells,
-    rangeLabel: `${formatShortDate(startIso)} – ${formatShortDate(windowObj.windowEnd)}`,
-  }
+  return blocks
 }
 
 function isInteractiveTarget(target) {
@@ -196,6 +208,8 @@ export default memo(function PortfolioFlipbook({
   const copyTimerRef = useRef(null)
   const skillsHighlightTimerRef = useRef(null)
   const skillsGridRef = useRef(null)
+  const portraitHoldTimerRef = useRef(null)
+  const portraitFadeTimerRef = useRef(null)
   const hasHydratedContribRef = useRef(false)
   const hasPreloadedImagesRef = useRef(false)
 
@@ -218,16 +232,51 @@ export default memo(function PortfolioFlipbook({
   const [flipState, setFlipState] = useState(null)
   const [copiedEmail, setCopiedEmail] = useState(false)
   const [skillsHighlighted, setSkillsHighlighted] = useState(false)
-  const [contribWindow, setContribWindow] = useState(() =>
-    applyOverrides(CONTRIBUTION_WINDOWS[0])
-  )
+  const [portraitPhase, setPortraitPhase] = useState('painting')
+  const [offActivityOpen, setOffActivityOpen] = useState(false)
+  const [contribWindow, setContribWindow] = useState(() => {
+    const win = hydrateContributionWindow(CONTRIBUTION_WINDOWS[0])
+    if (typeof window !== 'undefined') window.__portfolioActiveWindow = win
+    return win
+  })
 
-  // Enforce inert on hidden/transitioning flipbook shell so hidden links/buttons never trap Tab focus
+  const handleOpenOffActivity = useCallback(() => setOffActivityOpen(true), [])
+  const handleCloseOffActivity = useCallback(() => setOffActivityOpen(false), [])
+
+  const clearPortraitTimers = useCallback(() => {
+    if (portraitHoldTimerRef.current) {
+      window.clearTimeout(portraitHoldTimerRef.current)
+      portraitHoldTimerRef.current = null
+    }
+    if (portraitFadeTimerRef.current) {
+      window.clearTimeout(portraitFadeTimerRef.current)
+      portraitFadeTimerRef.current = null
+    }
+  }, [])
+
+  const handlePortraitClick = useCallback(() => {
+    clearPortraitTimers()
+    setPortraitPhase('photo')
+    portraitHoldTimerRef.current = window.setTimeout(() => {
+      portraitHoldTimerRef.current = null
+      if (reducedMotion) {
+        setPortraitPhase('painting')
+        return
+      }
+      setPortraitPhase('fading')
+      portraitFadeTimerRef.current = window.setTimeout(() => {
+        portraitFadeTimerRef.current = null
+        setPortraitPhase('painting')
+      }, PORTRAIT_FADE_MS)
+    }, PORTRAIT_HOLD_MS)
+  }, [clearPortraitTimers, reducedMotion])
+
+  // Enforce inert on hidden/transitioning flipbook shell (or while OffActivityModal is open)
   useLayoutEffect(() => {
     const node = overlayRef.current
     if (!node) return
-    node.inert = !isInteractiveOpen
-  }, [isInteractiveOpen, shouldRender])
+    node.inert = !isInteractiveOpen || offActivityOpen
+  }, [isInteractiveOpen, offActivityOpen, shouldRender])
 
   // Save active focus, focus dialog on open, and restore on close if still connected
   useEffect(() => {
@@ -244,7 +293,7 @@ export default memo(function PortfolioFlipbook({
     }
   }, [isInteractiveOpen])
 
-  // Reset spread when closed so every fresh open starts cleanly at Spread 1
+  // Reset spread, portrait reveal, and modal when closed so every fresh open starts cleanly
   useEffect(() => {
     if (isClosed) {
       if (flipTimerRef.current) {
@@ -255,14 +304,17 @@ export default memo(function PortfolioFlipbook({
         window.clearTimeout(skillsHighlightTimerRef.current)
         skillsHighlightTimerRef.current = null
       }
+      clearPortraitTimers()
       spreadRef.current = 0
       flipRef.current = null
       setSpreadIndex(0)
       setFlipState(null)
       setCopiedEmail(false)
       setSkillsHighlighted(false)
+      setPortraitPhase('painting')
+      setOffActivityOpen(false)
     }
-  }, [isClosed])
+  }, [isClosed, clearPortraitTimers])
 
   // Apply Kifuda section spread jumps cleanly on lift/open without being clobbered by isClosed
   useLayoutEffect(() => {
@@ -306,7 +358,27 @@ export default memo(function PortfolioFlipbook({
       if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current)
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
       if (skillsHighlightTimerRef.current) window.clearTimeout(skillsHighlightTimerRef.current)
+      clearPortraitTimers()
     }
+  }, [clearPortraitTimers])
+
+  // Keep global active window synced and reflect OffActivityModal updates immediately
+  useEffect(() => {
+    if (typeof window !== 'undefined' && contribWindow) {
+      window.__portfolioActiveWindow = contribWindow
+    }
+  }, [contribWindow])
+
+  useEffect(() => {
+    const onUpdated = (event) => {
+      if (event.detail?.window) {
+        const nextWin = event.detail.window
+        window.__portfolioActiveWindow = nextWin
+        setContribWindow(nextWin)
+      }
+    }
+    window.addEventListener('portfolio:contributions-updated', onUpdated)
+    return () => window.removeEventListener('portfolio:contributions-updated', onUpdated)
   }, [])
 
   // Defer live GitHub contribution hydration until 'open' so 'lifting' suffers zero fetch/decode hitch
@@ -318,7 +390,9 @@ export default memo(function PortfolioFlipbook({
     const applyData = (data) => {
       if (!active || !isValidSnapshot(data)) return
       hasHydratedContribRef.current = true
-      setContribWindow(applyOverrides(data.windows[0]))
+      const nextWin = hydrateContributionWindow(data.windows[0])
+      window.__portfolioActiveWindow = nextWin
+      setContribWindow(nextWin)
     }
 
     try {
@@ -369,13 +443,16 @@ export default memo(function PortfolioFlipbook({
     }
   }, [isInteractiveOpen])
 
-  // Pre-decode Spread 3 project thumbnails as soon as menu opens so flips never flash blank
+  // Pre-decode portrait & project images as soon as menu opens so flips/clicks never flash blank
   useEffect(() => {
     if (!isInteractiveOpen || hasPreloadedImagesRef.current) return undefined
     hasPreloadedImagesRef.current = true
-    for (const item of projects) {
-      const src = item.cardImage || item.images?.[0]
-      if (!src) continue
+    const sources = [
+      '/images/chef-portrait-painting.jpg',
+      '/images/chef-portrait-photo.jpg',
+      ...projects.map((item) => item.cardImage || item.images?.[0]).filter(Boolean),
+    ]
+    for (const src of sources) {
       const img = new Image()
       img.decoding = 'async'
       img.src = src
@@ -445,14 +522,25 @@ export default memo(function PortfolioFlipbook({
     [goToSpread]
   )
 
-  // Wheel navigation when open (yields to inner .oshinagaki__pageScroll while scrollable)
+  // Wheel navigation when open (yields to inner .oshinagaki__pageScroll & horizontal .oshinagaki__contribGraph)
   useEffect(() => {
-    if (!isInteractiveOpen) return undefined
+    if (!isInteractiveOpen || offActivityOpen) return undefined
     const node = overlayRef.current
     if (!node) return undefined
 
     const onWheel = (e) => {
       const verticalPrimary = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
+      const contribHost =
+        e.target instanceof Element ? e.target.closest('.oshinagaki__contribGraph') : null
+
+      if (
+        contribHost &&
+        contribHost.scrollWidth > contribHost.clientWidth + 2 &&
+        (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)
+      ) {
+        return
+      }
+
       const scrollHost =
         e.target instanceof Element ? e.target.closest('.oshinagaki__pageScroll') : null
 
@@ -484,13 +572,15 @@ export default memo(function PortfolioFlipbook({
 
     node.addEventListener('wheel', onWheel, { passive: false })
     return () => node.removeEventListener('wheel', onWheel)
-  }, [isInteractiveOpen, stepSpread])
+  }, [isInteractiveOpen, offActivityOpen, stepSpread])
 
   // Keyboard navigation when open
   useEffect(() => {
     if (!isInteractiveOpen) return undefined
 
     const onKeyDown = (e) => {
+      if (offActivityOpen || e.defaultPrevented) return
+
       if (e.key === 'Tab') {
         const root = overlayRef.current
         if (!root) return
@@ -544,7 +634,7 @@ export default memo(function PortfolioFlipbook({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isInteractiveOpen, stepSpread, goToSpread, onClose])
+  }, [isInteractiveOpen, offActivityOpen, stepSpread, goToSpread, onClose])
 
   const handleCopyEmail = useCallback(async () => {
     try {
@@ -568,8 +658,8 @@ export default memo(function PortfolioFlipbook({
     [contribWindow]
   )
 
-  const recentHeatmap = useMemo(
-    () => buildRecentHeatmap(contribWindow, HEATMAP_WEEKS),
+  const contribBlocks = useMemo(
+    () => buildBlocks(contribWindow),
     [contribWindow]
   )
 
@@ -631,54 +721,91 @@ export default memo(function PortfolioFlipbook({
     switch (idx) {
       case 0:
         return (
-          <div className="oshinagaki__pageInner oshinagaki__coverInner">
-            <div className="oshinagaki__coverPlaque">
-              <div className="oshinagaki__coverTop">
+          <div className="oshinagaki__pageInner">
+            <div className="oshinagaki__frame oshinagaki__coverCard">
+              <header className="oshinagaki__head oshinagaki__coverHead">
                 <div className="oshinagaki__coverTag">
                   <span className="oshinagaki__coverJp" lang="ja">
                     お品書き
                   </span>
                   <span className="oshinagaki__coverBrand">SHIROGANE PORTFOLIO</span>
                 </div>
-                <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
-                  白銀
-                </span>
-              </div>
-
-              <div className="oshinagaki__coverMain">
-                <span className="oshinagaki__courseJp" lang="ja">
-                  一の膳 · 献立表紙
-                </span>
-                <h2 className="oshinagaki__coverName">{profile.name}</h2>
-                <p className="oshinagaki__coverRole">{profile.resumeHeadline}</p>
-                <p className="oshinagaki__coverTagline">{profile.tagline}</p>
-              </div>
-
-              <div className="oshinagaki__coverMeta">
-                <div className="oshinagaki__coverLeader">
-                  <span className="oshinagaki__coverKey">Status</span>
-                  <span className="oshinagaki__coverDots" aria-hidden="true" />
-                  <span className="oshinagaki__coverVal">{profile.status}</span>
+                <div className="oshinagaki__headRight">
+                  <span className="oshinagaki__hanko" lang="ja" aria-hidden="true">
+                    白銀
+                  </span>
                 </div>
-                <div className="oshinagaki__coverLeader">
-                  <span className="oshinagaki__coverKey">Location</span>
-                  <span className="oshinagaki__coverDots" aria-hidden="true" />
-                  <span className="oshinagaki__coverVal">{profile.location}</span>
-                </div>
-              </div>
+              </header>
 
-              <div className="oshinagaki__coverActions">
-                <a
-                  className="flipbook__btn flipbook__btn--vermilion"
-                  href={profile.resumeHref}
-                  download={profile.resumeFileName}
+              <div className="oshinagaki__pageScroll oshinagaki__coverScroll">
+                <button
+                  type="button"
+                  className={`oshinagaki__portraitBtn is-${portraitPhase}`}
                   data-no-flip="true"
+                  data-portrait-phase={portraitPhase}
+                  onClick={handlePortraitClick}
+                  aria-label="Chef portrait painting — click to view original image"
                 >
-                  Download Resume PDF
-                </a>
-                <span className="oshinagaki__coverUpdated">
-                  Updated {profile.resumeUpdated}
-                </span>
+                  <span className="oshinagaki__portraitFrame">
+                    <img
+                      src="/images/chef-portrait-painting.jpg"
+                      alt="Japanese sumi-e ink portrait of Mark John Rey F. Mana-ay"
+                      className="oshinagaki__portraitImg oshinagaki__portraitImg--painting"
+                      loading="eager"
+                      decoding="async"
+                    />
+                    <img
+                      src="/images/chef-portrait-photo.jpg"
+                      alt="Original portrait photograph of Mark John Rey F. Mana-ay"
+                      className="oshinagaki__portraitImg oshinagaki__portraitImg--photo"
+                      loading="eager"
+                      decoding="async"
+                    />
+                    <span className="oshinagaki__portraitWash" aria-hidden="true" />
+                    <span className="oshinagaki__portraitTooltip" role="tooltip">
+                      Click to view original image
+                    </span>
+                  </span>
+                </button>
+
+                <div className="oshinagaki__coverIdentity">
+                  <h2 className="oshinagaki__coverName">{profile.name.toUpperCase()}</h2>
+                  <p className="oshinagaki__coverRole">{profile.resumeHeadline}</p>
+                  <span className="oshinagaki__openPill">
+                    <span className="oshinagaki__openDot" aria-hidden="true" />
+                    OPEN TO OJT / INTERNSHIP
+                  </span>
+                  <p className="oshinagaki__coverTagline">{profile.tagline}</p>
+                </div>
+
+                <dl className="oshinagaki__coverMeta">
+                  <div className="oshinagaki__coverLeader">
+                    <dt className="oshinagaki__coverKey">STATUS</dt>
+                    <dd className="oshinagaki__coverVal">{profile.status}</dd>
+                  </div>
+                  <div className="oshinagaki__coverLeader">
+                    <dt className="oshinagaki__coverKey">LOCATION</dt>
+                    <dd className="oshinagaki__coverVal">{profile.location}</dd>
+                  </div>
+                  <div className="oshinagaki__coverLeader">
+                    <dt className="oshinagaki__coverKey">EDUCATION</dt>
+                    <dd className="oshinagaki__coverVal">{education.school}</dd>
+                  </div>
+                </dl>
+
+                <div className="oshinagaki__coverActions">
+                  <a
+                    className="flipbook__btn flipbook__btn--vermilion"
+                    href={profile.resumeHref}
+                    download={profile.resumeFileName}
+                    data-no-flip="true"
+                  >
+                    Download Resume PDF
+                  </a>
+                  <span className="oshinagaki__coverUpdated">
+                    Updated {profile.resumeUpdated}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -702,6 +829,16 @@ export default memo(function PortfolioFlipbook({
                   <span className="oshinagaki__folio">
                     {contribWindow.windowStart.slice(0, 4)}–{contribWindow.windowEnd.slice(0, 4)}
                   </span>
+                  <button
+                    type="button"
+                    className="oshinagaki__stealthAdd"
+                    lang="ja"
+                    data-no-flip="true"
+                    aria-label="Edit Off-GitHub activity"
+                    onClick={handleOpenOffActivity}
+                  >
+                    追加
+                  </button>
                 </div>
               </header>
 
@@ -728,7 +865,8 @@ export default memo(function PortfolioFlipbook({
                 <div className="oshinagaki__heatmapCard">
                   <div className="oshinagaki__heatmapHead">
                     <span className="oshinagaki__heatmapTitle">
-                      Last {HEATMAP_WEEKS} weeks ({recentHeatmap.rangeLabel})
+                      {formatShortDate(contribWindow.windowStart)} –{' '}
+                      {formatShortDate(contribWindow.windowEnd)}
                     </span>
                     <div className="oshinagaki__heatmapLegend" aria-hidden="true">
                       <span>Less</span>
@@ -746,19 +884,71 @@ export default memo(function PortfolioFlipbook({
                     </div>
                   </div>
                   <div
-                    className="oshinagaki__heatmapGrid"
-                    role="img"
-                    aria-label={`Activity heatmap for the latest ${HEATMAP_WEEKS} weeks ending ${formatShortDate(
-                      contribWindow.windowEnd
-                    )}`}
+                    className="oshinagaki__contribGraph"
+                    data-no-flip="true"
+                    role="region"
+                    aria-label={`Contribution calendar from ${formatShortDate(
+                      contribWindow.windowStart
+                    )} to ${formatShortDate(contribWindow.windowEnd)}`}
                   >
-                    {recentHeatmap.cells.map((cell) => (
-                      <span
-                        key={cell.key}
-                        className={`oshinagaki__heatCell ${cell.stateClass}`}
-                        title={cell.title}
-                      />
-                    ))}
+                    <div className="oshinagaki__contribBlocks">
+                      {contribBlocks.map((block) => (
+                        <div key={block.year} className="oshinagaki__contribBlock">
+                          <div className="oshinagaki__contribBlockHead">
+                            <span className="oshinagaki__contribYear">{block.year}</span>
+                          </div>
+                          <div
+                            className="oshinagaki__contribMonths"
+                            style={{ '--block-cols': block.weeks.length }}
+                          >
+                            {block.months.map((m) => (
+                              <span
+                                key={`${block.year}-${m.label}-${m.column}`}
+                                className="oshinagaki__contribMonth"
+                                style={{ gridColumn: m.column + 2 }}
+                              >
+                                {m.label}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="oshinagaki__contribBody">
+                            <div className="oshinagaki__contribWeekdays" aria-hidden="true">
+                              {WEEKDAY_ROWS.map((lbl) => (
+                                <span key={lbl} className="oshinagaki__contribWeekday">
+                                  {lbl}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="oshinagaki__contribGrid">
+                              {block.weeks.map((week, colIdx) => (
+                                <div key={week.start || colIdx} className="oshinagaki__contribWeek">
+                                  {week.days.map((day, rowIdx) =>
+                                    day ? (
+                                      <span
+                                        key={day.date}
+                                        data-date={day.date}
+                                        className={`oshinagaki__heatCell ${
+                                          day.offGithub
+                                            ? 'is-off'
+                                            : HEATMAP_LEVEL_CLASSES[day.level] || 'is-0'
+                                        }`}
+                                        title={dayTitle(day)}
+                                        aria-label={dayTitle(day)}
+                                      />
+                                    ) : (
+                                      <span
+                                        key={`pad-${colIdx}-${rowIdx}`}
+                                        className="oshinagaki__heatCell is-empty"
+                                      />
+                                    )
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1319,130 +1509,137 @@ export default memo(function PortfolioFlipbook({
   }
 
   return (
-    <div
-      ref={setOverlayNode}
-      className={`flipbookOverlay${isInteractiveOpen ? ' is-open' : ''}${
-        isTransitioning ? ' is-transitioning' : ''
-      }`}
-      role="dialog"
-      aria-modal="true"
-      aria-hidden={!isInteractiveOpen}
-      aria-label="Shirogane Portfolio Menu Book"
-      tabIndex={-1}
-      onClick={(e) => {
-        if (isInteractiveOpen && e.target === overlayRef.current) onClose?.()
-      }}
-    >
-      <div className="flipbookWrap">
-        <div
-          ref={setCardNode}
-          className="flipbook"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          {/* Four metallic brass corner brackets */}
-          <span className="flipbook__corner flipbook__corner--tl" aria-hidden="true" />
-          <span className="flipbook__corner flipbook__corner--tr" aria-hidden="true" />
-          <span className="flipbook__corner flipbook__corner--bl" aria-hidden="true" />
-          <span className="flipbook__corner flipbook__corner--br" aria-hidden="true" />
+    <>
+      <div
+        ref={setOverlayNode}
+        className={`flipbookOverlay${isInteractiveOpen ? ' is-open' : ''}${
+          isTransitioning ? ' is-transitioning' : ''
+        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!isInteractiveOpen}
+        aria-label="Shirogane Portfolio Menu Book"
+        tabIndex={-1}
+        onClick={(e) => {
+          if (isInteractiveOpen && !offActivityOpen && e.target === overlayRef.current) onClose?.()
+        }}
+      >
+        <div className="flipbookWrap">
+          <div
+            ref={setCardNode}
+            className="flipbook"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+          >
+            {/* Four metallic brass corner brackets */}
+            <span className="flipbook__corner flipbook__corner--tl" aria-hidden="true" />
+            <span className="flipbook__corner flipbook__corner--tr" aria-hidden="true" />
+            <span className="flipbook__corner flipbook__corner--bl" aria-hidden="true" />
+            <span className="flipbook__corner flipbook__corner--br" aria-hidden="true" />
 
-          <div className="flipbook__stage">
-            <div className="flipbook__spread">
-              <section
-                className={`flipbook__page flipbook__page--left${
-                  activeDotIndex > 0 ? ' is-clickable' : ''
-                }`}
-                aria-label={`Left page — ${SPREADS[underLeftIdx].label}`}
-                onClick={handlePageClick(-1)}
-              >
-                {renderLeftPage(underLeftIdx)}
-              </section>
-
-              <section
-                className={`flipbook__page flipbook__page--right${
-                  activeDotIndex < SPREADS.length - 1 ? ' is-clickable' : ''
-                }`}
-                aria-label={`Right page — ${SPREADS[underRightIdx].label}`}
-                onClick={handlePageClick(1)}
-              >
-                {renderRightPage(underRightIdx)}
-              </section>
-
-              <div className="flipbook__spine" aria-hidden="true" />
-
-              {flipState && !reducedMotion ? (
-                <div
-                  key={flipState.id}
-                  className={`flipbook__sheet flipbook__sheet--${flipState.dir}`}
-                  aria-hidden="true"
-                >
-                  <div className="flipbook__sheetFace flipbook__sheetFace--front">
-                    <div className="flipbook__page flipbook__page--right">
-                      {renderRightPage(sheetFrontIdx)}
-                    </div>
-                  </div>
-                  <div className="flipbook__sheetFace flipbook__sheetFace--back">
-                    <div className="flipbook__page flipbook__page--left">
-                      {renderLeftPage(sheetBackIdx)}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        <footer className="flipbookControls" aria-label="Flipbook navigation controls">
-          <div className="flipbookControls__group">
-            <button
-              type="button"
-              className="flipbookControls__btn"
-              onClick={() => stepSpread(-1)}
-              disabled={activeDotIndex <= 0}
-            >
-              Prev Page
-            </button>
-
-            <div className="flipbookControls__dots" role="tablist" aria-label="Menu spreads">
-              {SPREADS.map((sp, i) => (
-                <button
-                  key={sp.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeDotIndex === i}
-                  aria-label={`Spread ${sp.num}: ${sp.label}`}
-                  className={`flipbookControls__dot${
-                    activeDotIndex === i ? ' is-active' : ''
+            <div className="flipbook__stage">
+              <div className="flipbook__spread">
+                <section
+                  className={`flipbook__page flipbook__page--left${
+                    activeDotIndex > 0 ? ' is-clickable' : ''
                   }`}
-                  onClick={() => goToSpread(i)}
-                />
-              ))}
-              <span className="flipbookControls__counter">
-                {SPREADS[activeDotIndex].num} / 0{SPREADS.length}
-              </span>
+                  aria-label={`Left page — ${SPREADS[underLeftIdx].label}`}
+                  onClick={handlePageClick(-1)}
+                >
+                  {renderLeftPage(underLeftIdx)}
+                </section>
+
+                <section
+                  className={`flipbook__page flipbook__page--right${
+                    activeDotIndex < SPREADS.length - 1 ? ' is-clickable' : ''
+                  }`}
+                  aria-label={`Right page — ${SPREADS[underRightIdx].label}`}
+                  onClick={handlePageClick(1)}
+                >
+                  {renderRightPage(underRightIdx)}
+                </section>
+
+                <div className="flipbook__spine" aria-hidden="true" />
+
+                {flipState && !reducedMotion ? (
+                  <div
+                    key={flipState.id}
+                    className={`flipbook__sheet flipbook__sheet--${flipState.dir}`}
+                    aria-hidden="true"
+                  >
+                    <div className="flipbook__sheetFace flipbook__sheetFace--front">
+                      <div className="flipbook__page flipbook__page--right">
+                        {renderRightPage(sheetFrontIdx)}
+                      </div>
+                    </div>
+                    <div className="flipbook__sheetFace flipbook__sheetFace--back">
+                      <div className="flipbook__page flipbook__page--left">
+                        {renderLeftPage(sheetBackIdx)}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <footer className="flipbookControls" aria-label="Flipbook navigation controls">
+            <div className="flipbookControls__group">
+              <button
+                type="button"
+                className="flipbookControls__btn"
+                onClick={() => stepSpread(-1)}
+                disabled={activeDotIndex <= 0}
+              >
+                Prev Page
+              </button>
+
+              <div className="flipbookControls__dots" role="tablist" aria-label="Menu spreads">
+                {SPREADS.map((sp, i) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeDotIndex === i}
+                    aria-label={`Spread ${sp.num}: ${sp.label}`}
+                    className={`flipbookControls__dot${
+                      activeDotIndex === i ? ' is-active' : ''
+                    }`}
+                    onClick={() => goToSpread(i)}
+                  />
+                ))}
+                <span className="flipbookControls__counter">
+                  {SPREADS[activeDotIndex].num} / 0{SPREADS.length}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="flipbookControls__btn"
+                onClick={() => stepSpread(1)}
+                disabled={activeDotIndex >= SPREADS.length - 1}
+              >
+                Next Page
+              </button>
             </div>
 
-            <button
-              type="button"
-              className="flipbookControls__btn"
-              onClick={() => stepSpread(1)}
-              disabled={activeDotIndex >= SPREADS.length - 1}
-            >
-              Next Page
-            </button>
-          </div>
-
-          <div className="flipbookControls__group">
-            <button
-              type="button"
-              className="flipbookControls__btn flipbookControls__btn--close"
-              onClick={() => onClose?.()}
-            >
-              Close Menu (Esc)
-            </button>
-          </div>
-        </footer>
+            <div className="flipbookControls__group">
+              <button
+                type="button"
+                className="flipbookControls__btn flipbookControls__btn--close"
+                onClick={() => onClose?.()}
+              >
+                Close Menu (Esc)
+              </button>
+            </div>
+          </footer>
+        </div>
       </div>
-    </div>
+
+      <OffActivityModal
+        open={offActivityOpen}
+        onClose={handleCloseOffActivity}
+      />
+    </>
   )
 })

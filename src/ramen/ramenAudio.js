@@ -64,7 +64,6 @@ const SFX_URLS = {
   nightAmbience: '/audio/sfx/night-ambience.mp3',
   boilingSimmer: '/audio/sfx/boiling-simmer.mp3',
   potStirring: '/audio/sfx/pot-stirring.mp3',
-  woodFootsteps: '/audio/sfx/wood-footsteps.mp3',
   knifeChopMeat: '/audio/sfx/knife-chop-meat.mp3',
   knifeChopVeg: '/audio/sfx/knife-chop-veg.mp3',
   catMeowAdult: '/audio/sfx/cat-meow-adult.mp3',
@@ -115,6 +114,130 @@ function saveStoredVolumes(volumes) {
   }
 }
 
+function createSeededRandom(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function buildWoodFootstepBuffer(audioCtx, variant) {
+  const sampleRate = audioCtx.sampleRate || 44100
+  const durationSec = 0.14
+  const length = Math.max(1024, Math.round(sampleRate * durationSec))
+  const buffer = audioCtx.createBuffer(1, length, sampleRate)
+  const data = buffer.getChannelData(0)
+
+  const isRight = variant === 1
+  const rand = createSeededRandom(isRight ? 0x89c3 : 0x51a7)
+  const dt = 1 / sampleRate
+
+  // Soft indoor heel-strike (75-155 Hz warm body thud + damped wooden floorboard resonances)
+  const heelFStart = isRight ? 155 : 148
+  const heelFEnd = isRight ? 82 : 76
+  const heelTau = isRight ? 0.016 : 0.017
+  const boardF1 = isRight ? 128 : 118
+  const boardF2 = isRight ? 252 : 236
+  const boardTau1 = isRight ? 0.026 : 0.028
+  const boardTau2 = isRight ? 0.017 : 0.018
+
+  // Subtle ~65ms-offset toe roll (110-195 Hz + soft 1.2 kHz filtered brush)
+  const toeOffset = isRight ? 0.066 : 0.064
+  const toeFStart = isRight ? 194 : 186
+  const toeFEnd = isRight ? 118 : 112
+  const toeBrushDur = 0.052
+  const tailFadeStart = durationSec - 0.014
+
+  // 2-pole bandpass coefficients for soft 1.2 kHz toe brush
+  const w0 = (2 * Math.PI * 1200) / sampleRate
+  const alpha = Math.sin(w0) / (2 * 1.4)
+  const b0 = alpha / (1 + alpha)
+  const b2 = -alpha / (1 + alpha)
+  const a1 = (-2 * Math.cos(w0)) / (1 + alpha)
+  const a2 = (1 - alpha) / (1 + alpha)
+  let bpX1 = 0
+  let bpX2 = 0
+  let bpY1 = 0
+  let bpY2 = 0
+
+  // 1-pole band-limited contact scuff states for heel strike
+  let lpFast = 0
+  let lpSlow = 0
+  const alphaFast = Math.min(1, (2 * Math.PI * 950) * dt)
+  const alphaSlow = Math.min(1, (2 * Math.PI * 220) * dt)
+
+  let heelPhase = 0
+  let toePhase = 0
+  let maxAbs = 0
+
+  for (let i = 0; i < length; i += 1) {
+    const t = i * dt
+    const white = rand() * 2 - 1
+
+    // Zero leading silence: sample 0 starts immediately on contact onset
+    const heelOnset = Math.min(1, (t + dt) / 0.0012)
+    const heelSweep = Math.exp(-t / 0.014)
+    const heelFreq = heelFEnd + (heelFStart - heelFEnd) * heelSweep
+    heelPhase += 2 * Math.PI * heelFreq * dt
+    const heelEnv = heelOnset * Math.exp(-t / heelTau)
+    const heelThud = heelEnv * (Math.sin(heelPhase) + 0.22 * Math.sin(heelPhase * 2))
+
+    const board1 = Math.sin(2 * Math.PI * boardF1 * t) * Math.exp(-t / boardTau1)
+    const board2 = Math.sin(2 * Math.PI * boardF2 * t) * Math.exp(-t / boardTau2)
+    const woodRes = heelOnset * (0.42 * board1 + 0.22 * board2)
+
+    lpFast += alphaFast * (white - lpFast)
+    lpSlow += alphaSlow * (white - lpSlow)
+    const scuff = (lpFast - lpSlow) * heelOnset * Math.exp(-t / 0.0055) * 0.16
+
+    // Bandpass noise state runs continuously so there is no filter transient at toe onset
+    const bpOut = b0 * white + b2 * bpX2 - a1 * bpY1 - a2 * bpY2
+    bpX2 = bpX1
+    bpX1 = white
+    bpY2 = bpY1
+    bpY1 = bpOut
+
+    let toeSample = 0
+    const tToe = t - toeOffset
+    if (tToe >= 0) {
+      const toeOnset = Math.min(1, (tToe + dt) / 0.003)
+      const toeSweep = Math.exp(-tToe / 0.014)
+      const toeFreq = toeFEnd + (toeFStart - toeFEnd) * toeSweep
+      toePhase += 2 * Math.PI * toeFreq * dt
+      const toeEnv = toeOnset * Math.exp(-tToe / 0.016)
+      const toeThud = 0.45 * toeEnv * Math.sin(toePhase)
+      const toeBoard = 0.16 * toeOnset * Math.sin(2 * Math.PI * boardF2 * tToe) * Math.exp(-tToe / 0.013)
+      const brushEnv = tToe <= toeBrushDur ? Math.sin((Math.PI * tToe) / toeBrushDur) : 0
+      const toeBrush = 0.16 * brushEnv * bpOut
+      toeSample = toeThud + toeBoard + toeBrush
+    }
+
+    let tailEnv = 1
+    if (t >= tailFadeStart) {
+      const rem = Math.max(0, (durationSec - t) / 0.014)
+      tailEnv = rem * rem
+    }
+
+    const sample = (heelThud + woodRes + scuff + toeSample) * tailEnv
+    data[i] = sample
+    const abs = Math.abs(sample)
+    if (abs > maxAbs) maxAbs = abs
+  }
+
+  // Clean anti-clipping normalization (target peak 0.84)
+  if (maxAbs > 0) {
+    const scale = 0.84 / maxAbs
+    for (let i = 0; i < length; i += 1) {
+      data[i] *= scale
+    }
+  }
+  data[length - 1] = 0
+  return buffer
+}
+
 export function createRamenAudio() {
   let ctx = null
   let masterGain = null
@@ -141,9 +264,24 @@ export function createRamenAudio() {
   let chefStirring = true
   let introAudioMode = 'bedroom'
   let introMusicScale = 0.22
+  let introStepCounter = 0
+  let chefStepCounter = 0
+  let footstepBuffers = null
   let lastInteractiveCompanionAt = 0
   let disposed = false
   let isActivated = false
+
+  const audioDebugState =
+    typeof window !== 'undefined'
+      ? (window.__RAMEN_AUDIO_DEBUG__ = {
+          bufferReady: false,
+          lastMode: introAudioMode,
+          introStepCounter: 0,
+          introFootsteps: [],
+          chefFootstepCount: 0,
+          disposed: false,
+        })
+      : null
 
   let suspendTimer = 0
   let startRaceTimer = 0
@@ -345,6 +483,14 @@ export function createRamenAudio() {
     uiSfxGain.gain.value = UI_SFX_BUS_VOLUME
     uiSfxGain.connect(masterGain)
 
+    footstepBuffers = [
+      buildWoodFootstepBuffer(ctx, 0),
+      buildWoodFootstepBuffer(ctx, 1),
+    ]
+    if (audioDebugState) {
+      audioDebugState.bufferReady = true
+    }
+
     updateEnvironmentGains(0.02)
     return ctx
   }
@@ -519,7 +665,6 @@ export function createRamenAudio() {
 
     const deferredUrls = [
       SFX_URLS.potStirring,
-      SFX_URLS.woodFootsteps,
       SFX_URLS.knifeChopMeat,
       SFX_URLS.knifeChopVeg,
       SFX_URLS.catMeowAdult,
@@ -1150,13 +1295,41 @@ export function createRamenAudio() {
 
     const jitter = 0.95 + Math.random() * 0.1
     if (type === 'footstep') {
-      playBufferOneShot(
-        SFX_URLS.woodFootsteps,
-        0.136 * prox,
-        jitter,
-        () => playProceduralClick(140, 70, 0.024 * prox, 0.07, kitchenSfxGain),
-        kitchenSfxGain
-      )
+      if (!footstepBuffers) {
+        footstepBuffers = [
+          buildWoodFootstepBuffer(ctx, 0),
+          buildWoodFootstepBuffer(ctx, 1),
+        ]
+      }
+      const buf = footstepBuffers[chefStepCounter % 2]
+      chefStepCounter = (chefStepCounter + 1) % 2
+      if (buf && kitchenSfxGain) {
+        const rate = 0.97 + Math.random() * 0.06
+        const now = ctx.currentTime
+        const source = ctx.createBufferSource()
+        source.buffer = buf
+        source.playbackRate.value = rate
+        const gain = ctx.createGain()
+        gain.gain.value = 0.145 * prox
+        source.connect(gain)
+        gain.connect(kitchenSfxGain)
+        source.onended = () => {
+          try {
+            source.disconnect()
+          } catch {
+            // Ignore disconnect errors
+          }
+          try {
+            gain.disconnect()
+          } catch {
+            // Ignore disconnect errors
+          }
+        }
+        source.start(now)
+        if (audioDebugState) {
+          audioDebugState.chefFootstepCount += 1
+        }
+      }
     } else if (type === 'stir_tick') {
       playBufferOneShot(
         SFX_URLS.potStirring,
@@ -1256,8 +1429,17 @@ export function createRamenAudio() {
     ) {
       return
     }
+    if (mode === 'bedroom') {
+      introStepCounter = 0
+      if (audioDebugState) {
+        audioDebugState.introStepCounter = 0
+      }
+    }
     if (introAudioMode === mode) return
     introAudioMode = mode
+    if (audioDebugState) {
+      audioDebugState.lastMode = mode
+    }
     introMusicScale = getIntroMusicScale(mode)
 
     if (disposed || !ctx) return
@@ -1358,18 +1540,89 @@ export function createRamenAudio() {
     }
   }
 
-  function playIntroFootstep() {
-    if (disposed || !enabled || !ctx || ctx.state !== 'running') return
+  function playIntroFootstep(stepIndex) {
+    const hasExplicitIndex = Number.isInteger(stepIndex) && stepIndex >= 0
+    const resolvedIndex = hasExplicitIndex ? stepIndex : introStepCounter
+    introStepCounter = resolvedIndex + 1
+    const footIdx = ((resolvedIndex % 2) + 2) % 2
+    const foot = footIdx === 0 ? 'L' : 'R'
+
+    if (disposed || !enabled || !ctx || ctx.state !== 'running') {
+      if (audioDebugState) {
+        audioDebugState.introStepCounter = introStepCounter
+        audioDebugState.introFootsteps.push({
+          stepIndex: resolvedIndex,
+          foot,
+          played: false,
+          ctxState: ctx?.state || 'none',
+          currentTime: ctx?.currentTime ?? null,
+        })
+        if (audioDebugState.introFootsteps.length > 32) {
+          audioDebugState.introFootsteps.shift()
+        }
+      }
+      return { stepIndex: resolvedIndex, foot, played: false }
+    }
+
     const targetBus = uiSfxGain || ambienceBusGain
-    if (!targetBus) return
-    const rate = 0.94 + Math.random() * 0.12
-    playBufferOneShot(
-      SFX_URLS.woodFootsteps,
-      0.22,
-      rate,
-      () => playProceduralClick(140, 70, 0.032, 0.07, targetBus),
-      targetBus
-    )
+    if (!targetBus) return { stepIndex: resolvedIndex, foot, played: false }
+
+    if (!footstepBuffers) {
+      footstepBuffers = [
+        buildWoodFootstepBuffer(ctx, 0),
+        buildWoodFootstepBuffer(ctx, 1),
+      ]
+      if (audioDebugState) {
+        audioDebugState.bufferReady = true
+      }
+    }
+
+    const buffer = footstepBuffers[footIdx]
+    if (!buffer) return { stepIndex: resolvedIndex, foot, played: false }
+
+    const now = ctx.currentTime
+    const rate = 0.97 + Math.random() * 0.06
+    const vol = 0.23 * (0.97 + Math.random() * 0.06)
+
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = rate
+
+    const gain = ctx.createGain()
+    gain.gain.value = vol
+
+    source.connect(gain)
+    gain.connect(targetBus)
+    source.onended = () => {
+      try {
+        source.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+      try {
+        gain.disconnect()
+      } catch {
+        // Ignore disconnect errors
+      }
+    }
+    source.start(now)
+
+    if (audioDebugState) {
+      audioDebugState.introStepCounter = introStepCounter
+      audioDebugState.introFootsteps.push({
+        stepIndex: resolvedIndex,
+        foot,
+        played: true,
+        ctxState: ctx.state,
+        currentTime: now,
+        rate,
+      })
+      if (audioDebugState.introFootsteps.length > 32) {
+        audioDebugState.introFootsteps.shift()
+      }
+    }
+
+    return { stepIndex: resolvedIndex, foot, played: true }
   }
 
   function playLaptopClose() {
@@ -1625,6 +1878,11 @@ export function createRamenAudio() {
     currentMusicFade = null
     currentMusicSrc = null
     noiseBuffer = null
+    footstepBuffers = null
+    if (audioDebugState) {
+      audioDebugState.disposed = true
+      audioDebugState.bufferReady = false
+    }
     sfxPromises.clear()
     sfxBuffers.clear()
     musicCache.clear()

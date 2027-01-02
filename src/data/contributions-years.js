@@ -9,11 +9,11 @@ export const CONTRIBUTION_WINDOWS = [
     "label": "All time",
     "hint": "every year from first to latest commit, both accounts",
     "windowStart": "2023-09-03",
-    "windowEnd": "2026-11-27",
-    "total": 3482,
-    "activeDays": 81,
-    "offGithubDays": 16,
-    "emptyDays": 1101,
+    "windowEnd": "2027-01-02",
+    "total": 3493,
+    "activeDays": 85,
+    "offGithubDays": 19,
+    "emptyDays": 1133,
     "bestDay": {
       "date": "2026-10-11",
       "count": 237
@@ -22,7 +22,7 @@ export const CONTRIBUTION_WINDOWS = [
       {
         "login": "KeiShirogane1",
         "label": "Main",
-        "total": 2368
+        "total": 2379
       },
       {
         "login": "TheNFCGuy",
@@ -225,6 +225,16 @@ export const CONTRIBUTION_WINDOWS = [
         "label": "Nov",
         "year": "2026",
         "column": 165
+      },
+      {
+        "label": "Dec",
+        "year": "2026",
+        "column": 169
+      },
+      {
+        "label": "Jan",
+        "year": "2027",
+        "column": 173
       }
     ],
     "active": [
@@ -841,14 +851,62 @@ export const CONTRIBUTION_WINDOWS = [
         "weekday": 5,
         "count": 1,
         "level": 1
+      },
+      {
+        "date": "2026-11-28",
+        "weekday": 6,
+        "count": 2,
+        "level": 1
+      },
+      {
+        "date": "2026-11-30",
+        "weekday": 1,
+        "count": 1,
+        "level": 1
+      },
+      {
+        "date": "2026-12-01",
+        "weekday": 2,
+        "count": 0,
+        "offGithub": true,
+        "note": "2 TimeCapsule commits (cinematic live gallery & connectivity fixes)",
+        "level": 0
+      },
+      {
+        "date": "2026-12-02",
+        "weekday": 3,
+        "count": 0,
+        "offGithub": true,
+        "note": "2 TimeCapsule commits (3-ring orbit gallery, edge caching & launch polish)",
+        "level": 0
+      },
+      {
+        "date": "2026-12-31",
+        "weekday": 4,
+        "count": 0,
+        "offGithub": true,
+        "note": "Local 3D Shirogane Ramen portfolio build & audio work, pushed after midnight Jan 1",
+        "level": 0
+      },
+      {
+        "date": "2027-01-01",
+        "weekday": 5,
+        "count": 2,
+        "level": 1
+      },
+      {
+        "date": "2027-01-02",
+        "weekday": 6,
+        "count": 6,
+        "level": 2
       }
     ]
   }
 ]
 
 export const CONTRIBUTION_META = {
-  "generatedAt": "2026-11-27T19:09:10.626Z",
-  "lastSuccessfulRefresh": "2026-11-27T19:09:10.626Z",
+  "generatedAt": "2027-01-02T16:41:19.000Z",
+  "lastSuccessfulRefresh": "2027-01-02T16:41:19.000Z",
   "weekdayLabels": [
     "Sun",
     "Mon",

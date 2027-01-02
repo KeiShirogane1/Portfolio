@@ -93,6 +93,10 @@ export const MANUAL_OFF_GITHUB_NOTES = [
   {
     date: '2026-12-02',
     note: '2 TimeCapsule commits (3-ring orbit gallery, edge caching & launch polish)'
+  },
+  {
+    date: '2026-12-31',
+    note: 'Local 3D Shirogane Ramen portfolio build & audio work, pushed after midnight Jan 1'
   }
 ]
 
