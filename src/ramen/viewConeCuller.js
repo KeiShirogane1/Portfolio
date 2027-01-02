@@ -129,8 +129,8 @@ const ZONE_SPECS = [
   { name: 'Komainu_agyo', category: 'exterior' },
   { name: 'FlankingBooks', category: 'exterior', isFlankingBooks: true },
   { name: 'CreepingIvyAndShrineMoss', category: 'exterior' },
-  { name: 'ExteriorNightRain', category: 'exterior' },
-  { name: 'SakuraPetals', category: 'exterior' },
+  { name: 'ExteriorNightRain', category: 'exterior', isExteriorWeather: true },
+  { name: 'SakuraPetals', category: 'exterior', isExteriorWeather: true },
   { name: 'MidnightTokyoMatteBackdrop', category: 'exterior', isBackdrop: true },
   { name: 'VolumetricShafts', category: 'atmosphere' },
 
@@ -263,6 +263,7 @@ export default memo(function ViewConeCuller({
         category: spec.category,
         isFlankingBooks: Boolean(spec.isFlankingBooks),
         isBackdrop: Boolean(spec.isBackdrop),
+        isExteriorWeather: Boolean(spec.isExteriorWeather),
         obj,
         box,
       })
@@ -380,6 +381,11 @@ export default memo(function ViewConeCuller({
       // Inside nook, if doorway portal is outside the padded frustum, exterior & bedroom are 100% occluded by solid walls
       if (inCone && insideNook && (z.category === 'bedroom' || z.category === 'exterior')) {
         inCone = doorwayVisible
+      }
+
+      // Gate ExteriorNightRain and SakuraPetals off when inside shop looking out into bedroom
+      if (inCone && z.isExteriorWeather && camZ < 0.2 && SCRATCH_LOOK_DIR.z >= 0.25) {
+        inCone = false
       }
 
       // FlankingBooks sit at |x| >= 1.30 behind the nook casing walls when deep inside the shop

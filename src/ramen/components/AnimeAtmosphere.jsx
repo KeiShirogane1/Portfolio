@@ -14,6 +14,7 @@ const RAIN_SLANT_TAN = Math.tan(Math.abs(RAIN_SLANT))
 const SCRATCH_OBJ = new THREE.Object3D()
 const SCRATCH_COLOR = new THREE.Color()
 const SCRATCH_VEC = new THREE.Vector3()
+const SCRATCH_LOOK_DIR = new THREE.Vector3()
 
 const IVY_PALETTE = [
   '#193c28',
@@ -855,6 +856,9 @@ function AnimeAtmosphere({ reducedMotion = false, quality, exteriorActiveRef }) 
     const t = simTimeRef.current
     const camPos = state.camera.position
     const camQuat = state.camera.quaternion
+
+    state.camera.getWorldDirection(SCRATCH_LOOK_DIR)
+    if (camPos.z < 0.2 && SCRATCH_LOOK_DIR.z >= 0.25) return
 
     // 1. Animate 28 drifting sakura petals in exterior moonlit air (z in [+0.25, +2.4])
     const petalMesh = petalsRef.current

@@ -364,7 +364,7 @@ function buildLeftWallSlatSpecs() {
     if (nearPilaster) continue
     const depthX = 0.01 + (rand() - 0.5) * 0.004
     const x = -1.216 + depthX * 0.5 + rand() * 0.005
-    const tint = 0.78 + rand() * 0.24
+    const tint = 0.88 + rand() * 0.18
     specs.push({
       x,
       y: 1.32,
@@ -385,7 +385,7 @@ function buildApronSlatSpecs() {
   const specs = []
   for (let z = -1.18; z >= -4.48; z -= 0.115) {
     const x = 0.018 + (rand() - 0.5) * 0.0045
-    const tint = 0.78 + rand() * 0.24
+    const tint = 0.88 + rand() * 0.18
     specs.push({
       x,
       y: 0.412,
@@ -1752,7 +1752,7 @@ const RamenInterior = memo(function RamenInterior({
       color: '#ffffff',
       vertexColors: true,
       emissive: '#FFBD6E',
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.0,
       roughness: 0.25,
       toneMapped: false,
     })
@@ -2066,6 +2066,31 @@ const RamenInterior = memo(function RamenInterior({
       true
     )
 
+    const floorSpillGeo = mergeTransformedGeometries(
+      [
+        {
+          geo: new THREE.PlaneGeometry(2.15, 1.45),
+          pos: [0, 0.006, -0.55],
+          rot: [-Math.PI / 2, 0, 0],
+        },
+        {
+          geo: new THREE.PlaneGeometry(1.55, 2.65),
+          pos: [-0.35, 0.006, -2.25],
+          rot: [-Math.PI / 2, 0, 0],
+        },
+      ],
+      true
+    )
+    const floorSpillMat = new THREE.MeshBasicMaterial({
+      map: textures?.glowHalo || null,
+      color: '#ff9e48',
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+
     createdGeo.push(
       stoolFrameGeo,
       interiorShadowsGeo,
@@ -2088,6 +2113,7 @@ const RamenInterior = memo(function RamenInterior({
       postersGeo,
       kitchenMetalGeo,
       flameRingsGeo,
+      floorSpillGeo,
       kifudaHitGeo,
       bowlHitGeo,
       darumaHitGeo,
@@ -2135,6 +2161,7 @@ const RamenInterior = memo(function RamenInterior({
       kitchenPrepMergedMat,
       sakeDisplayMergedMat,
       kitchenMetalMat,
+      floorSpillMat,
       contactShadowStoolMat,
       contactShadowBowlMat,
       hitProxyMat
@@ -2180,6 +2207,8 @@ const RamenInterior = memo(function RamenInterior({
       postersGeo,
       kitchenMetalGeo,
       flameRingsGeo,
+      floorSpillGeo,
+      floorSpillMat,
       kifudaHitGeo,
       bowlHitGeo,
       darumaHitGeo,
@@ -2512,8 +2541,9 @@ const RamenInterior = memo(function RamenInterior({
           resolution={quality?.reflectorResolution ?? 160}
           blur={[64, 16]}
           mixBlur={0.92}
-          mixStrength={1.75}
-          mirror={0.70}
+          mixStrength={0.68}
+          mixContrast={1.1}
+          mirror={0.35}
           depthScale={0}
           minDepthThreshold={0.4}
           maxDepthThreshold={1.4}
@@ -2521,11 +2551,19 @@ const RamenInterior = memo(function RamenInterior({
           bumpMap={assets.floorBump}
           bumpScale={0.005}
           roughnessMap={assets.floorRoughness}
-          roughness={0.34}
-          metalness={0.18}
-          color="#2B303B"
+          roughness={0.56}
+          metalness={0.10}
+          color="#3d3834"
         />
       </mesh>
+
+      {/* Merged additive warm floor-bounce pools at entrance & counter aisle */}
+      <mesh
+        geometry={assets.floorSpillGeo}
+        material={assets.floorSpillMat}
+        renderOrder={1}
+        raycast={NO_RAYCAST}
+      />
 
       {/* Merged Static Dark Cedar Trims, Pilasters, Frames & Rails (29 -> 1 draw) */}
       <mesh geometry={assets.darkTrimStaticGeo} material={assets.darkTrimMat} />

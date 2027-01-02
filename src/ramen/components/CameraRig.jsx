@@ -296,13 +296,15 @@ export default memo(function CameraRig({
         shrinkReflectorSentRef.current = false
         if (fastPanningRef) fastPanningRef.current = false
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
+        if (laptopLookoutRef) laptopLookoutRef.current = false
       } else if (introPhase === 'shelf_ready') {
         onEyelidClosure?.(0)
         if (fastPanningRef) fastPanningRef.current = false
         if (bedroomLightScaleRef) bedroomLightScaleRef.current = 1
         if (introWallGroupRef?.current) introWallGroupRef.current.visible = false
-        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 0
-        if (laptopLookoutRef) laptopLookoutRef.current = true
+        if (laptopCloseProgressRef) laptopCloseProgressRef.current = 1
+        if (laptopLookoutRef) laptopLookoutRef.current = false
         if (prevPhase !== 'intro_shrink' || !shrinkHalfReportedRef.current) {
           snapToShelfProgress(state, targetProgressRef.current)
         }
@@ -576,10 +578,10 @@ export default memo(function CameraRig({
             introWallGroupRef.current.visible = false
           }
           if (laptopCloseProgressRef) {
-            laptopCloseProgressRef.current = 0
+            laptopCloseProgressRef.current = 1
           }
           if (laptopLookoutRef) {
-            laptopLookoutRef.current = true
+            laptopLookoutRef.current = false
           }
           snapToShelfProgress(state, 0)
           onDreamTransitionStage?.('shrink_open')

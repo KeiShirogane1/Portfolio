@@ -72,6 +72,14 @@ function mergeBoxParts(parts) {
     mat4.compose(posVec, quat, scaleVec)
     g.applyMatrix4(mat4)
 
+    if (p.uvScale && g.attributes.uv) {
+      const uvAttr = g.attributes.uv
+      for (let v = 0; v < uvAttr.count; v += 1) {
+        uvAttr.setXY(v, uvAttr.getX(v) * p.uvScale[0], uvAttr.getY(v) * p.uvScale[1])
+      }
+      uvAttr.needsUpdate = true
+    }
+
     if (useColor) {
       color.set(p.color || '#ffffff')
       const count = g.attributes.position.count
@@ -185,8 +193,8 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
     })
 
     const shelfPlanksGeo = mergeBoxParts([
-      { pos: [0, -0.07, 0.21], size: [17.0, 0.14, 2.12] },
-      { pos: [0, 3.64, -2.35], size: [17.0, 0.16, 7.2] },
+      { pos: [0, -0.07, 0.21], size: [17.0, 0.14, 2.12], uvScale: [14, 2] },
+      { pos: [0, 3.64, -2.35], size: [17.0, 0.16, 7.2], uvScale: [14, 6] },
     ])
     const cedarBodiesAndCasingGeo = mergeBoxParts([
       { pos: [0, -1.67, -0.35], size: [18.0, 3.06, 0.9], color: '#4b3223' },
@@ -260,6 +268,20 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
 
     const norenSleeveGeo = new THREE.CylinderGeometry(0.02, 0.02, NOREN_W - 0.006, 12)
 
+    const exteriorHaloGeo = mergeTransformedGeos([
+      {
+        geo: new THREE.PlaneGeometry(3.12, 1.12),
+        pos: [0, 2.34, 0.126],
+        color: '#d95826',
+      },
+      {
+        geo: new THREE.PlaneGeometry(2.55, 1.25),
+        pos: [0, 0.006, 0.42],
+        rot: [-Math.PI / 2, 0, 0],
+        color: '#ff9c42',
+      },
+    ])
+
     // 5 swaying Noren panels batched into 1 InstancedMesh sampling textures.norenAtlas
     const norenPanelGeo = new THREE.PlaneGeometry(NOREN_W, NOREN_H)
     const uvRects = new Float32Array(NOREN_X.length * 4)
@@ -286,13 +308,18 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
       walnutTrimGeo,
       norenSleeveGeo,
       norenPanelGeo,
+      exteriorHaloGeo,
     }
   }, [])
 
   const norenPanelMat = useMemo(() => {
     const norenHasRough = Boolean(textures?.norenRoughness)
+    const norenAtlasTex = textures?.norenAtlas || null
     const mat = new THREE.MeshStandardMaterial({
-      map: textures?.norenAtlas || textures?.norenPanels?.[0] || null,
+      map: norenAtlasTex || textures?.norenPanels?.[0] || null,
+      emissiveMap: norenAtlasTex,
+      emissive: norenAtlasTex ? '#7d1f0d' : '#000000',
+      emissiveIntensity: norenAtlasTex ? 0.24 : 0,
       normalMap: textures?.norenNormal || null,
       normalScale: NOREN_PANEL_NORMAL_SCALE,
       roughnessMap: textures?.norenRoughness || null,
@@ -300,7 +327,7 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
       metalness: 0.02,
       side: THREE.DoubleSide,
     })
-    mat.customProgramCacheKey = () => 'noren-atlas-instanced-v1'
+    mat.customProgramCacheKey = () => 'noren-atlas-instanced-v2'
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -309,7 +336,7 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
         )
         .replace(
           '#include <uv_vertex>',
-          '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = instanceUvRect.xy + vMapUv * instanceUvRect.zw;\n#endif'
+          '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = instanceUvRect.xy + vMapUv * instanceUvRect.zw;\n#endif\n#ifdef USE_EMISSIVEMAP\n  vEmissiveMapUv = instanceUvRect.xy + vEmissiveMapUv * instanceUvRect.zw;\n#endif'
         )
     }
     return mat
@@ -333,6 +360,7 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
       instancedAssets.walnutTrimGeo.dispose()
       instancedAssets.norenSleeveGeo.dispose()
       instancedAssets.norenPanelGeo.dispose()
+      instancedAssets.exteriorHaloGeo.dispose()
     }
   }, [instancedAssets])
 
@@ -446,7 +474,6 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
     }
   })
 
-  const shelfHasRoughness = Boolean(textures?.shelfWood?.roughnessMap)
   const cedarHasRoughness = Boolean(textures?.cedarWood?.roughnessMap)
   const norenHasRoughness = Boolean(textures?.norenRoughness)
 
@@ -460,9 +487,10 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
             map={textures?.shelfWood?.map || null}
             normalMap={textures?.shelfWood?.normalMap || null}
             normalScale={SHELF_NORMAL_SCALE}
-            roughnessMap={textures?.shelfWood?.roughnessMap || null}
-            roughness={shelfHasRoughness ? 1.0 : 0.58}
-            metalness={0.03}
+            color="#6d523c"
+            roughness={0.85}
+            metalness={0.02}
+            envMapIntensity={0.12}
           />
         </mesh>
 
@@ -525,12 +553,12 @@ function BookNookExterior({ textures, reducedMotion = false, exteriorActiveRef }
             />
           </mesh>
 
-          {/* Additive radial glow halo plane kept strictly below bloom threshold */}
-          <mesh position={[0, 2.34, 0.126]} raycast={NO_RAYCAST}>
-            <planeGeometry args={[3.12, 1.12]} />
+          {/* Merged additive radial glow halos (lightbox glow + doorway threshold floor spill) */}
+          <mesh geometry={instancedAssets.exteriorHaloGeo} renderOrder={1} raycast={NO_RAYCAST}>
             <meshBasicMaterial
               map={textures?.glowHalo || null}
-              color="#d95826"
+              color="#ffffff"
+              vertexColors
               transparent
               opacity={0.20}
               blending={THREE.AdditiveBlending}

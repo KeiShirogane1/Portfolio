@@ -239,9 +239,9 @@ function ToriiGate({ textures }) {
       map: textures?.toriiPlaque?.map || null,
       emissiveMap: textures?.toriiPlaque?.emissiveMap || null,
       emissive: '#FFE2A6',
-      emissiveIntensity: 0.45,
-      roughness: 0.36,
-      metalness: 0.25,
+      emissiveIntensity: 0.60,
+      roughness: 0.34,
+      metalness: 0.28,
     })
 
     const shadowMat = new THREE.MeshBasicMaterial({

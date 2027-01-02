@@ -14,8 +14,8 @@ const SHAFT_SPECS = [
     topR: 0.085,
     botR: 0.66,
     height: 1.98,
-    color: '#ffc070',
-    intensity: 0.18,
+    color: '#ffc978',
+    intensity: 0.24,
   },
   {
     id: 'moonlightTorii',
@@ -35,7 +35,7 @@ const SHAFT_SPECS = [
     botR: 0.48,
     height: 0.96,
     color: '#ff4b24',
-    intensity: 0.15,
+    intensity: 0.19,
   },
   {
     id: 'kitchenHood',

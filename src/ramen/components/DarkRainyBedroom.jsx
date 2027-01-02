@@ -42,7 +42,6 @@ const SPINE_NORMAL_SCALE = new THREE.Vector2(0.55, 0.55)
 const DOOR_NORMAL_SCALE = new THREE.Vector2(0.38, 0.38)
 
 const LAPTOP_SEATED_ROT_Y = Math.PI * 0.50
-const LAPTOP_LOOKOUT_ROT_Y = Math.PI * 0.72
 const LAPTOP_LID_CLOSED_X = 1.805
 
 function createRng(seed) {
@@ -83,6 +82,18 @@ function mergePreparedParts(parts) {
     const vertCount = g.attributes.position.count
     if (!g.attributes.uv) {
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vertCount * 2), 2))
+    }
+    if (p.uvRect && g.attributes.uv) {
+      const uvAttr = g.attributes.uv
+      const { uOffset, vOffset, uScale, vScale } = p.uvRect
+      for (let v = 0; v < uvAttr.count; v += 1) {
+        uvAttr.setXY(
+          v,
+          uOffset + uvAttr.getX(v) * uScale,
+          vOffset + uvAttr.getY(v) * vScale
+        )
+      }
+      uvAttr.needsUpdate = true
     }
 
     posVec.set(p.pos?.[0] ?? 0, p.pos?.[1] ?? 0, p.pos?.[2] ?? 0)
@@ -1325,60 +1336,259 @@ function buildStaticBedroomGeometries() {
   const introShelfSpineGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, true, -Math.PI / 2, Math.PI)
 
   // Miniature eye-level ToyRamenDiorama static parts (local to [0.36, 1.22, 1.50])
-  // Includes: tiny chef silhouette (indigo happi + white apron + hachimaki), miniature ramen bowl,
-  // shoji window lattice, miniature potted bamboo, and sculpted swept-kasagi Torii gate
-  const toyDioramaWoodGeo = mergePreparedParts([
+  // Stylized toy miniature matching the real shop's left-to-right layout:
+  // Back: dark cedar, 4-pane shoji transom, Komodaru + Daruma, poster
+  // Left: kakejiku scroll, sake shelf, potted bamboo, 3 red stools, Luna & Shiba Ronin
+  // Center: slatted hinoki counter, 3 ramen bowls, radio, 2 red chochin lanterns under noren
+  // Right: cream subway-tile backsplash, stove + 2 pots, hood, stacked bowls, Chef & Artemis
+  const toyWoodParts = [
     // Miniature cedar alcove casing (0.48m W x 0.44m H x 0.26m D)
     makeBoxPart([0.022, 0.44, 0.26], [-0.229, 0.22, -0.01], { color: '#8c5636' }),
     makeBoxPart([0.022, 0.44, 0.26], [0.229, 0.22, -0.01], { color: '#8c5636' }),
     makeBoxPart([0.48, 0.024, 0.26], [0, 0.428, -0.01], { color: '#7d4b2d' }),
-    // Dark tiled miniature floor
-    makeBoxPart([0.436, 0.012, 0.25], [0, 0.006, -0.01], { color: '#2b2f38' }),
-    // Dark interior back wall & shoji kumiko lattice frame
-    makeBoxPart([0.44, 0.42, 0.016], [0, 0.21, -0.132], { color: '#2a1a12' }),
-    makeBoxPart([0.16, 0.008, 0.008], [-0.08, 0.215, -0.116], { color: '#3b2416' }),
-    makeBoxPart([0.16, 0.008, 0.008], [-0.08, 0.265, -0.116], { color: '#3b2416' }),
-    makeBoxPart([0.008, 0.11, 0.008], [-0.115, 0.24, -0.116], { color: '#3b2416' }),
-    makeBoxPart([0.008, 0.11, 0.008], [-0.045, 0.24, -0.116], { color: '#3b2416' }),
-    makeBoxPart([0.12, 0.008, 0.008], [0.11, 0.24, -0.116], { color: '#3b2416' }),
-    makeBoxPart([0.008, 0.10, 0.008], [0.11, 0.24, -0.116], { color: '#3b2416' }),
-    // Walnut lightbox bezel housing & awning roof
+    // Dark charcoal terrazzo floor
+    makeBoxPart([0.436, 0.012, 0.25], [0, 0.006, -0.01], { color: '#272b34' }),
+    // Dark cedar interior back, left & right walls + vertical pilasters + ceiling beams
+    makeBoxPart([0.44, 0.42, 0.016], [0, 0.21, -0.132], { color: '#3a2216' }),
+    makeBoxPart([0.006, 0.40, 0.24], [-0.216, 0.21, -0.01], { color: '#432718' }),
+    makeBoxPart([0.006, 0.12, 0.24], [0.216, 0.06, -0.01], { color: '#432718' }),
+    makeBoxPart([0.006, 0.10, 0.24], [0.216, 0.26, -0.01], { color: '#432718' }),
+    makeBoxPart([0.008, 0.30, 0.010], [-0.211, 0.16, 0.06], { color: '#29170e' }),
+    makeBoxPart([0.008, 0.30, 0.010], [-0.211, 0.16, -0.04], { color: '#29170e' }),
+    makeBoxPart([0.010, 0.30, 0.008], [-0.14, 0.16, -0.121], { color: '#29170e' }),
+    makeBoxPart([0.010, 0.30, 0.008], [0.05, 0.16, -0.121], { color: '#29170e' }),
+    makeBoxPart([0.42, 0.010, 0.012], [0, 0.305, 0.03], { color: '#2b180f' }),
+    makeBoxPart([0.42, 0.010, 0.012], [0, 0.305, -0.03], { color: '#2b180f' }),
+    makeBoxPart([0.42, 0.010, 0.012], [0, 0.305, -0.09], { color: '#2b180f' }),
+    // Walnut lightbox bezel housing, pitched awning roof & bamboo noren rod + 5 sleeves
     makeBoxPart([0.44, 0.11, 0.032], [0, 0.37, 0.106], { color: '#4f2c1a' }),
     makeBoxPart([0.49, 0.012, 0.12], [0, 0.446, 0.108], { rot: [0.16, 0, 0], color: '#352b27' }),
-    // Miniature bamboo noren rod
     {
       geo: new THREE.CylinderGeometry(0.004, 0.004, 0.42, 8),
       pos: [0, 0.315, 0.115],
       rot: [0, 0, Math.PI / 2],
       color: '#b48952',
     },
-    // Miniature hinoki L-counter inside diorama (warm non-clipping hinoki tone under diorama light)
-    makeBoxPart([0.075, 0.11, 0.16], [0.045, 0.06, -0.02], { color: '#b48652' }),
-    makeBoxPart([0.14, 0.014, 0.06], [0.01, 0.112, -0.085], { color: '#c49660' }),
-    // 2 tiny red-topped stools
-    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.012, 8), pos: [-0.042, 0.078, -0.01], color: '#b82c1e' },
-    { geo: new THREE.CylinderGeometry(0.005, 0.006, 0.07, 6), pos: [-0.042, 0.038, -0.01], color: '#2b1d14' },
-    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.012, 8), pos: [-0.042, 0.078, -0.065], color: '#b82c1e' },
-    { geo: new THREE.CylinderGeometry(0.005, 0.006, 0.07, 6), pos: [-0.042, 0.038, -0.065], color: '#2b1d14' },
-    // Tiny chef silhouette behind mini counter (indigo happi + white apron + hachimaki headband)
-    { geo: new THREE.CylinderGeometry(0.019, 0.023, 0.10, 10), pos: [0.115, 0.062, -0.02], color: '#1b2b48' },
-    makeBoxPart([0.012, 0.068, 0.034], [0.097, 0.072, -0.02], { color: '#efe6d5' }),
-    { geo: new THREE.SphereGeometry(0.018, 10, 8), pos: [0.115, 0.138, -0.02], color: '#d8ab88' },
-    { geo: new THREE.CylinderGeometry(0.019, 0.019, 0.009, 10), pos: [0.115, 0.145, -0.02], color: '#f4ede0' },
-    makeBoxPart([0.026, 0.009, 0.009], [0.088, 0.112, -0.012], { rot: [0, 0, -0.25], color: '#1b2b48' }),
-    // Miniature ramen bowl on mini hinoki counter (ceramic bowl + broth + chashu/egg/nori)
-    { geo: new THREE.CylinderGeometry(0.022, 0.011, 0.016, 12), pos: [0.035, 0.123, -0.015], color: '#232730' },
-    { geo: new THREE.CylinderGeometry(0.019, 0.019, 0.003, 12), pos: [0.035, 0.130, -0.015], color: '#cf8e3e' },
-    { geo: new THREE.CylinderGeometry(0.006, 0.006, 0.004, 8), pos: [0.031, 0.132, -0.018], color: '#b85c3c' },
-    makeBoxPart([0.008, 0.010, 0.002], [0.043, 0.135, -0.012], { rot: [0.3, 0.4, 0], color: '#1b261c' }),
-    // Miniature potted bamboo beside the entrance counter
-    { geo: new THREE.CylinderGeometry(0.018, 0.014, 0.032, 10), pos: [-0.145, 0.028, -0.065], color: '#3b332d' },
-    { geo: new THREE.CylinderGeometry(0.0035, 0.004, 0.14, 6), pos: [-0.148, 0.105, -0.068], rot: [0.04, 0, -0.05], color: '#456f3e' },
-    { geo: new THREE.CylinderGeometry(0.0035, 0.004, 0.17, 6), pos: [-0.141, 0.120, -0.062], rot: [-0.03, 0, 0.04], color: '#3b6335' },
-    { geo: new THREE.CylinderGeometry(0.003, 0.0035, 0.11, 6), pos: [-0.146, 0.090, -0.058], rot: [0.05, 0, 0.02], color: '#4e7a46' },
-    makeBoxPart([0.022, 0.004, 0.008], [-0.134, 0.175, -0.060], { rot: [0.2, 0.4, 0.3], color: '#588a4a' }),
-    makeBoxPart([0.020, 0.004, 0.008], [-0.156, 0.160, -0.070], { rot: [-0.2, -0.3, -0.4], color: '#4d7c42' }),
+    ...[-0.16, -0.08, 0, 0.08, 0.16].map((nx) => ({
+      geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.072, 8),
+      pos: [nx, 0.315, 0.115],
+      rot: [0, 0, Math.PI / 2],
+      color: '#a62217',
+    })),
+
+    // Back Wall: Single left-of-center 4-pane Shoji Transom frame (centered at [-0.062, 0.168, -0.116])
+    makeBoxPart([0.094, 0.006, 0.008], [-0.062, 0.212, -0.116], { color: '#2f1c11' }),
+    makeBoxPart([0.094, 0.006, 0.008], [-0.062, 0.124, -0.116], { color: '#2f1c11' }),
+    makeBoxPart([0.006, 0.094, 0.008], [-0.106, 0.168, -0.116], { color: '#2f1c11' }),
+    makeBoxPart([0.006, 0.094, 0.008], [-0.018, 0.168, -0.116], { color: '#2f1c11' }),
+    makeBoxPart([0.088, 0.0045, 0.007], [-0.062, 0.168, -0.115], { color: '#2f1c11' }),
+    makeBoxPart([0.0045, 0.088, 0.007], [-0.062, 0.168, -0.115], { color: '#2f1c11' }),
+
+    // Back-Left Corner: Komodaru sake barrel + red Daruma doll perched on top
+    { geo: new THREE.CylinderGeometry(0.023, 0.023, 0.048, 12), pos: [-0.175, 0.036, -0.092], color: '#c9b086' },
+    { geo: new THREE.CylinderGeometry(0.021, 0.021, 0.004, 12), pos: [-0.175, 0.061, -0.092], color: '#d9be94' },
+    { geo: new THREE.CylinderGeometry(0.0245, 0.0245, 0.004, 12), pos: [-0.175, 0.020, -0.092], color: '#87663b' },
+    { geo: new THREE.CylinderGeometry(0.0245, 0.0245, 0.004, 12), pos: [-0.175, 0.052, -0.092], color: '#87663b' },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.003, 10), pos: [-0.175, 0.036, -0.069], rot: [Math.PI / 2, 0, 0], color: '#1f2228' },
+    { geo: new THREE.SphereGeometry(0.013, 10, 8), pos: [-0.175, 0.075, -0.092], color: '#c82418' },
+    { geo: new THREE.SphereGeometry(0.0085, 8, 6), pos: [-0.175, 0.078, -0.083], scale: [1, 0.8, 0.5], color: '#eedcb8' },
+    makeBoxPart([0.006, 0.005, 0.003], [-0.175, 0.069, -0.080], { color: '#d8a848' }),
+
+    // Back-Right Wall: Framed miniature ramen poster
+    makeBoxPart([0.048, 0.064, 0.006], [0.095, 0.172, -0.120], { color: '#2b1a10' }),
+    makeBoxPart([0.038, 0.054, 0.006], [0.095, 0.172, -0.118], { color: '#e4d6bc' }),
+    makeBoxPart([0.016, 0.016, 0.007], [0.095, 0.180, -0.117], { color: '#b83222' }),
+
+    // Left Wall: Kakejiku scroll + Sake display shelf + 3 bottles
+    { geo: new THREE.CylinderGeometry(0.003, 0.003, 0.050, 6), pos: [-0.209, 0.215, 0.025], rot: [Math.PI / 2, 0, 0], color: '#2a190f' },
+    { geo: new THREE.CylinderGeometry(0.003, 0.003, 0.050, 6), pos: [-0.209, 0.135, 0.025], rot: [Math.PI / 2, 0, 0], color: '#2a190f' },
+    makeBoxPart([0.004, 0.076, 0.042], [-0.210, 0.175, 0.025], { color: '#e3d5ba' }),
+    makeBoxPart([0.005, 0.048, 0.008], [-0.209, 0.178, 0.025], { color: '#25201e' }),
+    makeBoxPart([0.005, 0.008, 0.008], [-0.209, 0.148, 0.016], { color: '#b52e20' }),
+    makeBoxPart([0.026, 0.007, 0.078], [-0.194, 0.142, -0.052], { color: '#3b2214' }),
+    { geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.026, 8), pos: [-0.194, 0.158, -0.032], color: '#1e4a2a' },
+    { geo: new THREE.CylinderGeometry(0.0025, 0.0025, 0.008, 8), pos: [-0.194, 0.174, -0.032], color: '#1e4a2a' },
+    { geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.026, 8), pos: [-0.194, 0.158, -0.052], color: '#242f48' },
+    { geo: new THREE.CylinderGeometry(0.0025, 0.0025, 0.008, 8), pos: [-0.194, 0.174, -0.052], color: '#242f48' },
+    { geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.026, 8), pos: [-0.194, 0.158, -0.072], color: '#5a2c14' },
+    { geo: new THREE.CylinderGeometry(0.0025, 0.0025, 0.008, 8), pos: [-0.194, 0.174, -0.072], color: '#5a2c14' },
+
+    // Left Front Entrance: Potted bamboo
+    makeBoxPart([0.032, 0.034, 0.032], [-0.165, 0.029, 0.024], { color: '#272320' }),
+    { geo: new THREE.CylinderGeometry(0.0032, 0.0038, 0.135, 6), pos: [-0.168, 0.105, 0.020], rot: [0.04, 0, -0.05], color: '#456f3e' },
+    { geo: new THREE.CylinderGeometry(0.0032, 0.0038, 0.165, 6), pos: [-0.161, 0.120, 0.026], rot: [-0.03, 0, 0.04], color: '#3b6335' },
+    { geo: new THREE.CylinderGeometry(0.0028, 0.0034, 0.105, 6), pos: [-0.166, 0.090, 0.030], rot: [0.05, 0, 0.02], color: '#4e7a46' },
+    makeBoxPart([0.022, 0.004, 0.008], [-0.154, 0.172, 0.028], { rot: [0.2, 0.4, 0.3], color: '#588a4a' }),
+    makeBoxPart([0.020, 0.004, 0.008], [-0.176, 0.156, 0.018], { rot: [-0.2, -0.3, -0.4], color: '#4d7c42' }),
+
+    // Left Counter Zone: 3 chunky red-cushioned counter stools along x = -0.068
+    ...[0.036, -0.020, -0.076].flatMap((sz) => [
+      { geo: new THREE.CylinderGeometry(0.018, 0.019, 0.005, 10), pos: [-0.068, 0.0145, sz], color: '#1f2228' },
+      { geo: new THREE.CylinderGeometry(0.004, 0.0045, 0.054, 8), pos: [-0.068, 0.042, sz], color: '#252930' },
+      { geo: new THREE.TorusGeometry(0.015, 0.002, 6, 12), pos: [-0.068, 0.032, sz], rot: [Math.PI / 2, 0, 0], color: '#252930' },
+      { geo: new THREE.CylinderGeometry(0.021, 0.020, 0.012, 12), pos: [-0.068, 0.074, sz], color: '#cf261b' },
+    ]),
+
+    // Stylized Toy Luna (black cat w/ gold forehead crescent) on front stool (z = 0.036)
+    { geo: new THREE.CylinderGeometry(0.007, 0.010, 0.022, 8), pos: [-0.068, 0.091, 0.036], color: '#1c1e26' },
+    { geo: new THREE.SphereGeometry(0.0095, 8, 8), pos: [-0.068, 0.108, 0.036], color: '#1c1e26' },
+    { geo: new THREE.ConeGeometry(0.0035, 0.008, 4), pos: [-0.072, 0.117, 0.031], color: '#1c1e26' },
+    { geo: new THREE.ConeGeometry(0.0035, 0.008, 4), pos: [-0.072, 0.117, 0.041], color: '#1c1e26' },
+    { geo: new THREE.CylinderGeometry(0.008, 0.008, 0.003, 8), pos: [-0.068, 0.099, 0.036], color: '#c8261a' },
+    makeBoxPart([0.002, 0.004, 0.005], [-0.061, 0.110, 0.039], { color: '#f2c44d' }),
+    { geo: new THREE.CylinderGeometry(0.0022, 0.0025, 0.020, 6), pos: [-0.078, 0.092, 0.044], rot: [0.4, 0, 0.45], color: '#1c1e26' },
+
+    // Stylized Toy Shiba Ronin (tan dog w/ dark cape & straw kasa hat) on rear stool (z = -0.076)
+    { geo: new THREE.CylinderGeometry(0.009, 0.011, 0.024, 8), pos: [-0.068, 0.092, -0.076], color: '#d49552' },
+    makeBoxPart([0.008, 0.016, 0.012], [-0.060, 0.092, -0.076], { color: '#f2e4cc' }),
+    { geo: new THREE.CylinderGeometry(0.011, 0.013, 0.012, 8), pos: [-0.068, 0.098, -0.076], color: '#242a36' },
+    { geo: new THREE.SphereGeometry(0.010, 8, 8), pos: [-0.068, 0.111, -0.076], color: '#d49552' },
+    makeBoxPart([0.008, 0.006, 0.008], [-0.059, 0.109, -0.076], { color: '#f2e4cc' }),
+    { geo: new THREE.ConeGeometry(0.024, 0.012, 12), pos: [-0.068, 0.123, -0.076], color: '#c9a25c' },
+
+    // Center: Dark cedar counter apron + 6 vertical slats + pale hinoki countertop & bullnose
+    makeBoxPart([0.056, 0.092, 0.175], [0.020, 0.058, -0.022], { color: '#382013' }),
+    ...[0.050, 0.021, -0.008, -0.037, -0.066, -0.095].map((az) =>
+      makeBoxPart([0.004, 0.088, 0.014], [-0.009, 0.058, az], { color: '#593620' })
+    ),
+    makeBoxPart([0.068, 0.009, 0.184], [0.016, 0.104, -0.022], { color: '#c89b66' }),
+    { geo: new THREE.CylinderGeometry(0.0045, 0.0045, 0.184, 8), pos: [-0.018, 0.104, -0.022], rot: [Math.PI / 2, 0, 0], color: '#cfa36e' },
+
+    // Center: 3 Miniature Ramen Bowls (ceramic bowl + golden broth + egg/chashu/nori + chopsticks)
+    ...[0.035, -0.020, -0.074].flatMap((bz, bIdx) => {
+      const parts = [
+        { geo: new THREE.CylinderGeometry(0.019, 0.010, 0.015, 10), pos: [0.012, 0.116, bz], color: '#21252d' },
+        { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.0025, 10), pos: [0.012, 0.1225, bz], color: '#d68c32' },
+        { geo: new THREE.SphereGeometry(0.0042, 6, 6), pos: [0.016, 0.125, bz + 0.004], scale: [1.1, 0.6, 0.9], color: '#f4ece0' },
+        { geo: new THREE.SphereGeometry(0.0022, 6, 6), pos: [0.016, 0.1265, bz + 0.004], color: '#eb8616' },
+        { geo: new THREE.CylinderGeometry(0.0048, 0.0048, 0.0025, 8), pos: [0.009, 0.1245, bz - 0.004], color: '#a35634' },
+        makeBoxPart([0.002, 0.009, 0.008], [0.022, 0.127, bz - 0.004], { rot: [0.25, 0.3, -0.2], color: '#1b261c' }),
+      ]
+      if (bIdx !== 1) {
+        parts.push(
+          { geo: new THREE.CylinderGeometry(0.001, 0.0012, 0.032, 5), pos: [0.012, 0.1255, bz + 0.011], rot: [0, 0.2, Math.PI / 2], color: '#caa268' },
+          { geo: new THREE.CylinderGeometry(0.001, 0.0012, 0.032, 5), pos: [0.012, 0.1255, bz + 0.014], rot: [0, 0.2, Math.PI / 2], color: '#caa268' }
+        )
+      }
+      return parts
+    }),
+
+    // Center: Tiny Counter Radio on counter edge
+    makeBoxPart([0.014, 0.014, 0.022], [0.035, 0.116, 0.006], { color: '#5e361e' }),
+    makeBoxPart([0.003, 0.008, 0.014], [0.028, 0.116, 0.006], { color: '#cfa052' }),
+
+    // Center: 2 Chochin Lantern hanging cords, caps & dark rib rings (below noren sightline)
+    ...[
+      { x: -0.028, y: 0.204, z: 0.028, r: 0.0185, h: 0.044 },
+      { x: -0.012, y: 0.184, z: -0.042, r: 0.0165, h: 0.040 },
+    ].flatMap((ln) => {
+      const cordLen = Math.max(0.02, 0.305 - (ln.y + ln.h * 0.5))
+      return [
+        { geo: new THREE.CylinderGeometry(0.0012, 0.0012, cordLen, 6), pos: [ln.x, ln.y + ln.h * 0.5 + cordLen * 0.5, ln.z], color: '#1c1411' },
+        { geo: new THREE.CylinderGeometry(0.008, 0.010, 0.005, 10), pos: [ln.x, ln.y + ln.h * 0.5, ln.z], color: '#1c1411' },
+        { geo: new THREE.CylinderGeometry(0.010, 0.008, 0.005, 10), pos: [ln.x, ln.y - ln.h * 0.5, ln.z], color: '#1c1411' },
+        ...[-0.010, 0, 0.010].map((dy) => ({
+          geo: new THREE.TorusGeometry(ln.r * (dy === 0 ? 1.0 : 0.92), 0.0012, 6, 12),
+          pos: [ln.x, ln.y + dy, ln.z],
+          rot: [Math.PI / 2, 0, 0],
+          color: '#24110c',
+        })),
+      ]
+    }),
+
+    // Right Kitchen: Dark steel stove + brushed steel deck + grates + 2 simmering pots
+    makeBoxPart([0.068, 0.096, 0.19], [0.178, 0.060, -0.020], { color: '#343942' }),
+    makeBoxPart([0.070, 0.006, 0.192], [0.178, 0.110, -0.020], { color: '#8c929a' }),
+    { geo: new THREE.CylinderGeometry(0.020, 0.020, 0.004, 10), pos: [0.174, 0.114, -0.002], color: '#1b1d20' },
+    { geo: new THREE.CylinderGeometry(0.020, 0.020, 0.004, 10), pos: [0.174, 0.114, -0.056], color: '#1b1d20' },
+    { geo: new THREE.CylinderGeometry(0.019, 0.018, 0.030, 12), pos: [0.174, 0.130, -0.002], color: '#9a968e' },
+    { geo: new THREE.CylinderGeometry(0.0185, 0.0185, 0.007, 12), pos: [0.174, 0.119, -0.002], color: '#28211d' },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.002, 10), pos: [0.174, 0.144, -0.002], color: '#d48a30' },
+    { geo: new THREE.CylinderGeometry(0.017, 0.016, 0.028, 12), pos: [0.174, 0.129, -0.056], color: '#9a968e' },
+    { geo: new THREE.CylinderGeometry(0.0165, 0.0165, 0.007, 12), pos: [0.174, 0.118, -0.056], color: '#28211d' },
+    { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.002, 10), pos: [0.174, 0.142, -0.056], color: '#d48a30' },
+
+    // Right Kitchen: Range hood + chimney + upper prep shelf + stacked bowls + bottles
+    makeBoxPart([0.078, 0.032, 0.165], [0.170, 0.214, -0.025], { color: '#433930' }),
+    makeBoxPart([0.052, 0.075, 0.125], [0.184, 0.265, -0.025], { color: '#38312a' }),
+    makeBoxPart([0.036, 0.006, 0.185], [0.194, 0.170, -0.022], { color: '#3a2114' }),
+    ...[0, 1, 2, 3].map((k) => ({
+      geo: new THREE.CylinderGeometry(0.014, 0.008, 0.010, 10),
+      pos: [0.194, 0.178 + k * 0.0055, 0.038],
+      color: '#272c34',
+    })),
+    ...[0, 1, 2, 3].map((k) => ({
+      geo: new THREE.CylinderGeometry(0.014, 0.008, 0.010, 10),
+      pos: [0.194, 0.178 + k * 0.0055, -0.076],
+      color: '#d7cebd',
+    })),
+    ...[
+      { z: -0.012, col: '#2d1408' },
+      { z: -0.028, col: '#1b3a24' },
+      { z: -0.044, col: '#c82b1d' },
+    ].map((bt) => ({
+      geo: new THREE.CylinderGeometry(0.0045, 0.0045, 0.022, 8),
+      pos: [0.194, 0.184, bt.z],
+      color: bt.col,
+    })),
+
+    // Stylized Toy Ramen Chef (indigo happi + white apron + white hachimaki headband)
+    { geo: new THREE.CylinderGeometry(0.018, 0.022, 0.098, 10), pos: [0.110, 0.062, -0.018], color: '#1b2b48' },
+    makeBoxPart([0.014, 0.068, 0.034], [0.093, 0.068, -0.018], { color: '#f2eadc' }),
+    { geo: new THREE.SphereGeometry(0.018, 10, 8), pos: [0.110, 0.138, -0.018], color: '#d8ab88' },
+    { geo: new THREE.CylinderGeometry(0.0195, 0.0195, 0.009, 10), pos: [0.110, 0.144, -0.018], color: '#f6f0e4' },
+    makeBoxPart([0.010, 0.012, 0.006], [0.129, 0.139, -0.018], { rot: [0, 0, 0.35], color: '#f6f0e4' }),
+    makeBoxPart([0.028, 0.009, 0.009], [0.084, 0.106, -0.008], { rot: [0, 0, -0.22], color: '#1b2b48' }),
+    makeBoxPart([0.028, 0.009, 0.009], [0.132, 0.104, -0.004], { rot: [0, 0.25, 0.22], color: '#1b2b48' }),
+
+    // Stylized Toy White Artemis Cat on front-right stainless counter deck (z = 0.048)
+    { geo: new THREE.CylinderGeometry(0.007, 0.009, 0.020, 8), pos: [0.165, 0.123, 0.048], color: '#f2eee6' },
+    { geo: new THREE.SphereGeometry(0.0085, 8, 8), pos: [0.165, 0.138, 0.048], color: '#f2eee6' },
+    { geo: new THREE.ConeGeometry(0.003, 0.007, 4), pos: [0.168, 0.146, 0.044], color: '#f2eee6' },
+    { geo: new THREE.ConeGeometry(0.003, 0.007, 4), pos: [0.168, 0.146, 0.052], color: '#f2eee6' },
+    makeBoxPart([0.002, 0.0035, 0.004], [0.157, 0.140, 0.048], { color: '#eab840' }),
+    { geo: new THREE.CylinderGeometry(0.002, 0.0025, 0.016, 6), pos: [0.175, 0.126, 0.048], rot: [0, 0, -0.35], color: '#f2eee6' },
+  ]
+  const toyDioramaWoodGeo = mergePreparedParts(toyWoodParts)
+
+  const toyDioramaEmissiveGeo = mergePreparedParts([
+    // Single left-of-center 4-pane Shoji Transom warm backing
+    { geo: new THREE.PlaneGeometry(0.088, 0.088), pos: [-0.062, 0.168, -0.119], color: '#ffe0a2' },
+    // 2 Glowing Red Chochin Lantern bodies (hung cleanly below noren sightline)
+    { geo: new THREE.SphereGeometry(0.0185, 12, 10), pos: [-0.028, 0.204, 0.028], scale: [1, 1.18, 1], color: '#ff4b1f' },
+    { geo: new THREE.SphereGeometry(0.0165, 12, 10), pos: [-0.012, 0.184, -0.042], scale: [1, 1.18, 1], color: '#ff4b1f' },
+    // Sake shelf & range hood warm LED strips + counter radio dial glow
+    makeBoxPart([0.012, 0.004, 0.068], [-0.194, 0.138, -0.052], { color: '#ffd898' }),
+    makeBoxPart([0.024, 0.004, 0.14], [0.168, 0.197, -0.025], { color: '#ffe0ac' }),
+    makeBoxPart([0.002, 0.003, 0.010], [0.027, 0.119, 0.006], { color: '#ffbd63' }),
   ])
+
+  const norenPadU = 4 / 1280
+  const norenPadV = 4 / 384
+  const norenSlotU = 256 / 1280
+  const toyDioramaNorenGeo = mergePreparedParts(
+    [-0.16, -0.08, 0, 0.08, 0.16].map((nx, idx) => ({
+      geo: new THREE.PlaneGeometry(0.074, 0.072),
+      pos: [nx, 0.278, 0.115],
+      uvRect: {
+        uOffset: idx * norenSlotU + norenPadU,
+        vOffset: norenPadV,
+        uScale: norenSlotU - norenPadU * 2,
+        vScale: 1 - norenPadV * 2,
+      },
+    }))
+  )
+
+  const toyDioramaTileGeo = new THREE.PlaneGeometry(0.20, 0.135)
+  const tileUv = toyDioramaTileGeo.attributes.uv
+  if (tileUv) {
+    for (let i = 0; i < tileUv.count; i += 1) {
+      tileUv.setXY(i, tileUv.getX(i) * 2.2, tileUv.getY(i) * 1.4)
+    }
+    tileUv.needsUpdate = true
+  }
+
+  const toyDioramaPlaqueGeo = new THREE.PlaneGeometry(0.032, 0.038)
 
   const toyDioramaToriiStoneGeo = mergePreparedParts([
     // Miniature stone kamebara bases & Komainu pedestals at front (z_local = 0.145..0.155)
@@ -1389,16 +1599,20 @@ function buildStaticBedroomGeometries() {
     { geo: new THREE.CylinderGeometry(0.010, 0.012, 0.45, 10), pos: [0.242, 0.245, 0.145], color: '#b82419' },
     { geo: new THREE.CylinderGeometry(0.013, 0.013, 0.009, 10), pos: [-0.242, 0.028, 0.145], color: '#222124' },
     { geo: new THREE.CylinderGeometry(0.013, 0.013, 0.009, 10), pos: [0.242, 0.028, 0.145], color: '#222124' },
-    // Nuki, gakuzuka strut, shimaki & ExtrudeGeometry swept kasagi + charcoal cap
+    // Nuki, gakuzuka strut, shimaki & ExtrudeGeometry swept kasagi + charcoal cap + brass tip caps
     makeBoxPart([0.53, 0.016, 0.015], [0, 0.40, 0.145], { color: '#b82419' }),
     makeBoxPart([0.024, 0.056, 0.014], [0, 0.435, 0.144], { color: '#b82419' }),
     makeBoxPart([0.54, 0.016, 0.022], [0, 0.464, 0.145], { color: '#b82419' }),
     { geo: createMiniSweptKasagiGeo(0.295, 0.014, 0.026, 0, true), pos: [0, 0.472, 0.145], color: '#c82b1d' },
     { geo: createMiniSweptKasagiGeo(0.300, 0.007, 0.030, 0.014, false), pos: [0, 0.472, 0.145], color: '#221a18' },
+    makeBoxPart([0.006, 0.012, 0.028], [-0.298, 0.490, 0.145], { rot: [0, 0, 0.14], color: '#c79b46' }),
+    makeBoxPart([0.006, 0.012, 0.028], [0.298, 0.490, 0.145], { rot: [0, 0, -0.14], color: '#c79b46' }),
     makeBoxPart([0.038, 0.044, 0.014], [0, 0.435, 0.148], { color: '#1c1410' }),
-    // 2 miniature stone Komainu pedestals flanking Torii (sculpted mini GLBs sit on top at y=0.052)
-    makeBoxPart([0.046, 0.052, 0.046], [-0.268, 0.026, 0.155], { rot: [0, 0.24, 0], color: '#5c6066' }),
-    makeBoxPart([0.046, 0.052, 0.046], [0.268, 0.026, 0.155], { rot: [0, -0.24, 0], color: '#5c6066' }),
+    // 2 miniature warm-contrasted stone Komainu pedestals flanking Torii (sculpted mini GLBs sit on top at y=0.052)
+    makeBoxPart([0.046, 0.044, 0.046], [-0.268, 0.022, 0.155], { rot: [0, 0.24, 0], color: '#6b6f76' }),
+    makeBoxPart([0.050, 0.008, 0.050], [-0.268, 0.048, 0.155], { rot: [0, 0.24, 0], color: '#7e828a' }),
+    makeBoxPart([0.046, 0.044, 0.046], [0.268, 0.022, 0.155], { rot: [0, -0.24, 0], color: '#6b6f76' }),
+    makeBoxPart([0.050, 0.008, 0.050], [0.268, 0.048, 0.155], { rot: [0, -0.24, 0], color: '#7e828a' }),
   ])
 
   return {
@@ -1425,6 +1639,10 @@ function buildStaticBedroomGeometries() {
     introShelfSpineGeo,
     introBooks,
     toyDioramaWoodGeo,
+    toyDioramaEmissiveGeo,
+    toyDioramaNorenGeo,
+    toyDioramaTileGeo,
+    toyDioramaPlaqueGeo,
     toyDioramaToriiStoneGeo,
     dresserBooksGeo,
     nightstandWoodGeo,
@@ -1451,7 +1669,8 @@ function DarkRainyBedroom({
   const laptopGroupRef = useRef(null)
   const simTimeRef = useRef(0)
   const rainStaticUploadedRef = useRef(false)
-  const laptopRotYRef = useRef(LAPTOP_SEATED_ROT_Y)
+  const lastClosePRef = useRef(-1)
+  const lastScaleRef = useRef(-1)
   const lampGlowMatRef = useRef(null)
   const bedsideGlowMatRef = useRef(null)
   const laptopGlowMatRef = useRef(null)
@@ -1702,14 +1921,15 @@ function DarkRainyBedroom({
       rootGroupRef.current?.visible !== false &&
       rootGroupRef.current?.parent?.visible !== false
     const scale = lightScaleRef?.current ?? 1
+    void laptopLookoutRef
     const closeP = THREE.MathUtils.clamp(laptopCloseProgressRef?.current ?? 0, 0, 1)
+    const laptopDirty = lastClosePRef.current !== closeP || lastScaleRef.current !== scale
 
-    if (rootVisible) {
-      // Beat 2 animated blinking PowerShell "_" cursor (~2 Hz, zero allocations)
-      const blinkOn = closeP < 0.15 && Math.floor(state.clock.elapsedTime * 2.0) % 2 === 0
-      textures?.windowsDesktop?.setCursorVisible?.(blinkOn)
+    if (rootVisible || laptopDirty) {
+      lastClosePRef.current = closeP
+      lastScaleRef.current = scale
 
-      // 1. Update 3D Laptop Rig lid pivot, screen/deck emissive & lookout yaw
+      // 1. Update 3D Laptop Rig lid pivot, screen/deck emissive & seated yaw
       const { lidPivot, screenMats, screenMeshes, deckMats, hasScreenTex } = clonedModels.laptop
       if (lidPivot) {
         lidPivot.rotation.x = closeP * LAPTOP_LID_CLOSED_X
@@ -1730,26 +1950,25 @@ function DarkRainyBedroom({
         }
       }
       for (let i = 0; i < deckMats.length; i += 1) {
-        deckMats[i].emissiveIntensity = (0.62 * (1 - closeP) + 0.04) * scale
+        deckMats[i].emissiveIntensity = 0.62 * (1 - closeP) * scale
       }
 
       if (laptopGroupRef.current) {
-        const targetRotY = laptopLookoutRef?.current
-          ? LAPTOP_LOOKOUT_ROT_Y
-          : LAPTOP_SEATED_ROT_Y
-        if (reducedMotion) {
-          laptopRotYRef.current = targetRotY
-        } else {
-          const blend = 1 - Math.exp(-9 * dt)
-          laptopRotYRef.current += (targetRotY - laptopRotYRef.current) * blend
-        }
-        laptopGroupRef.current.rotation.y = laptopRotYRef.current
+        laptopGroupRef.current.rotation.y = LAPTOP_SEATED_ROT_Y
       }
+      if (laptopGlowMatRef.current) {
+        laptopGlowMatRef.current.opacity = 0.20 * (1 - closeP) * scale
+      }
+    }
 
-      // 2. Modulate additive glow pools with bedroom lightScaleRef & laptop state
+    if (rootVisible) {
+      // Beat 2 animated blinking PowerShell "_" cursor (~2 Hz, zero allocations)
+      const blinkOn = closeP < 0.15 && Math.floor(state.clock.elapsedTime * 2.0) % 2 === 0
+      textures?.windowsDesktop?.setCursorVisible?.(blinkOn)
+
+      // 2. Modulate additive glow pools with bedroom lightScaleRef
       if (lampGlowMatRef.current) lampGlowMatRef.current.opacity = 0.26 * scale
       if (bedsideGlowMatRef.current) bedsideGlowMatRef.current.opacity = 0.22 * scale
-      if (laptopGlowMatRef.current) laptopGlowMatRef.current.opacity = 0.20 * (1 - closeP) * scale
       if (windowGlowMatRef.current) windowGlowMatRef.current.opacity = 0.12 * scale
       if (dioramaFalloffBooksLRef.current) dioramaFalloffBooksLRef.current.opacity = 0.18 * scale
       if (dioramaFalloffBooksRRef.current) dioramaFalloffBooksRRef.current.opacity = 0.18 * scale
@@ -2388,9 +2607,9 @@ function DarkRainyBedroom({
             <mesh geometry={staticGeos.toyDioramaWoodGeo} receiveShadow>
               <meshStandardMaterial
                 vertexColors
-                roughness={0.82}
-                metalness={0.02}
-                envMapIntensity={0.06}
+                roughness={0.74}
+                metalness={0.04}
+                envMapIntensity={0.08}
               />
             </mesh>
             <mesh geometry={staticGeos.toyDioramaToriiStoneGeo} receiveShadow>
@@ -2401,59 +2620,49 @@ function DarkRainyBedroom({
                 envMapIntensity={0.08}
               />
             </mesh>
+            {/* Mini "白銀" Torii gakuzuka plaque face */}
+            <mesh geometry={staticGeos.toyDioramaPlaqueGeo} position={[0, 0.435, 0.156]}>
+              <meshStandardMaterial
+                map={textures?.toriiPlaque?.map || null}
+                emissiveMap={textures?.toriiPlaque?.emissiveMap || null}
+                emissive="#FFE2A6"
+                emissiveIntensity={0.55}
+                roughness={0.36}
+                metalness={0.25}
+              />
+            </mesh>
             {/* Sculpted miniature Komainu statues flanking mini Torii (zero extra GLB bytes) */}
             <primitive
               object={clonedModels.miniKomainuUngyo.scene}
               position={[-0.268, 0.052, 0.155]}
               rotation={[0, 0.24, 0]}
-              scale={0.11}
+              scale={0.115}
             />
             <primitive
               object={clonedModels.miniKomainuAgyo.scene}
               position={[0.268, 0.052, 0.155]}
               rotation={[0, -0.24, 0]}
-              scale={0.11}
+              scale={0.115}
             />
-            {/* Warm cozy interior backdrop + backlit shoji paper windows */}
-            <mesh position={[0, 0.16, -0.118]}>
-              <planeGeometry args={[0.41, 0.28]} />
+            {/* Right kitchen cream subway-tile backsplash */}
+            <mesh
+              geometry={staticGeos.toyDioramaTileGeo}
+              position={[0.211, 0.145, -0.022]}
+              rotation={[0, -Math.PI / 2, 0]}
+              receiveShadow
+            >
               <meshStandardMaterial
-                color="#422210"
-                emissive="#a8521a"
-                emissiveIntensity={0.22}
-                roughness={0.88}
-                envMapIntensity={0.06}
+                map={textures?.subwayTile?.map || null}
+                normalMap={textures?.subwayTile?.normalMap || null}
+                color="#f5ece0"
+                roughness={0.42}
+                metalness={0.04}
+                envMapIntensity={0.08}
               />
             </mesh>
-            <mesh position={[-0.08, 0.24, -0.114]}>
-              <planeGeometry args={[0.15, 0.10]} />
-              <meshStandardMaterial
-                color="#ebd4b0"
-                emissive="#e69a48"
-                emissiveIntensity={0.65}
-                roughness={0.82}
-                toneMapped={false}
-              />
-            </mesh>
-            <mesh position={[0.11, 0.24, -0.114]}>
-              <planeGeometry args={[0.11, 0.09]} />
-              <meshStandardMaterial
-                color="#ebd4b0"
-                emissive="#e69a48"
-                emissiveIntensity={0.62}
-                roughness={0.82}
-                toneMapped={false}
-              />
-            </mesh>
-            {/* Tiny glowing red chochin lantern */}
-            <mesh position={[0.14, 0.24, 0.06]} scale={[1, 1.35, 1]}>
-              <sphereGeometry args={[0.018, 10, 8]} />
-              <meshStandardMaterial
-                color="#ff5a2a"
-                emissive="#ff4518"
-                emissiveIntensity={1.15}
-                toneMapped={false}
-              />
+            {/* Merged warm emissives: 4-pane shoji transom, 2 red chochin lanterns, sake & hood LEDs, radio dial */}
+            <mesh geometry={staticGeos.toyDioramaEmissiveGeo}>
+              <meshBasicMaterial vertexColors toneMapped={false} />
             </mesh>
             {/* Miniature backlit "シロガネ ラーメン" lightbox sign */}
             <mesh position={[0, 0.37, 0.125]}>
@@ -2468,27 +2677,27 @@ function DarkRainyBedroom({
                 toneMapped={false}
               />
             </mesh>
-            {/* 5 miniature vermilion noren curtains */}
-            {[-0.16, -0.08, 0, 0.08, 0.16].map((nx, idx) => (
-              <mesh key={nx} position={[nx, 0.278, 0.115]}>
-                <planeGeometry args={[0.074, 0.072]} />
-                <meshStandardMaterial
-                  map={textures?.norenPanels?.[idx] || null}
-                  color={textures?.norenPanels?.[idx] ? '#d8a69e' : '#9e1e16'}
-                  roughness={0.88}
-                  metalness={0.02}
-                  side={THREE.DoubleSide}
-                />
-              </mesh>
-            ))}
-            {/* Subtle warm additive glow halo */}
-            <mesh position={[0, 0.37, 0.152]} raycast={() => null}>
-              <planeGeometry args={[0.56, 0.28]} />
+            {/* 5 miniature vermilion noren curtains batched into 1 draw via norenAtlas */}
+            <mesh geometry={staticGeos.toyDioramaNorenGeo}>
+              <meshStandardMaterial
+                map={textures?.norenAtlas || null}
+                emissiveMap={textures?.norenAtlas || null}
+                emissive={textures?.norenAtlas ? '#6e1a0c' : '#000000'}
+                emissiveIntensity={textures?.norenAtlas ? 0.18 : 0}
+                color={textures?.norenAtlas ? '#ffffff' : '#a82218'}
+                roughness={0.86}
+                metalness={0.02}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+            {/* Tightened warm additive glow halo around lightbox */}
+            <mesh position={[0, 0.37, 0.140]} raycast={() => null}>
+              <planeGeometry args={[0.44, 0.12]} />
               <meshBasicMaterial
                 map={glowTex}
                 color="#d95826"
                 transparent
-                opacity={0.11}
+                opacity={0.10}
                 blending={THREE.AdditiveBlending}
                 depthWrite={false}
                 toneMapped={false}

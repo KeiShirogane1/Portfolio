@@ -30,14 +30,25 @@ const SCRATCH_CAM_FWD = new THREE.Vector3()
 const SCRATCH_TO_MENU = new THREE.Vector3()
 const SCRATCH_MENU_NDC = new THREE.Vector3()
 
-const SPOT_COLOR_SHOP = new THREE.Color('#FFE2BA')
+const HEMI_SKY_BEDROOM = new THREE.Color('#28385c')
+const HEMI_GND_BEDROOM = new THREE.Color('#140c08')
+const HEMI_SKY_SHOP_EXT = new THREE.Color('#384e7c')
+const HEMI_GND_SHOP_EXT = new THREE.Color('#6b3a18')
+const HEMI_SKY_SHOP_INT = new THREE.Color('#3a4c74')
+const HEMI_GND_SHOP_INT = new THREE.Color('#70401c')
+const DIR_COLOR_BEDROOM = new THREE.Color('#6888c8')
+const DIR_COLOR_SHOP = new THREE.Color('#7294d4')
+const SPOT_COLOR_SHOP_WARM = new THREE.Color('#FFE0B4')
+const SPOT_COLOR_SHOP_LOOKOUT = new THREE.Color('#FFE2BA')
 const SPOT_COLOR_SHELF = new THREE.Color('#FFD9A8')
-const KEY_COLOR_OVERHEAD = new THREE.Color('#FFD79E')
+const KEY_COLOR_OVERHEAD = new THREE.Color('#FFB864')
+const KEY_COLOR_REAR_SHOP = new THREE.Color('#FFAE58')
 const KEY_COLOR_DESK = new THREE.Color('#FFAF58')
-const ACCENT_COLOR_SHOP = new THREE.Color('#FF7838')
+const ACCENT_COLOR_SHOP_WARM = new THREE.Color('#FF9B42')
 const ACCENT_COLOR_BEDSIDE = new THREE.Color('#FF9844')
 const ACCENT_COLOR_DIORAMA = new THREE.Color('#FF9442')
-const FILL_COLOR_KITCHEN = new THREE.Color('#FFD294')
+const FILL_COLOR_KITCHEN = new THREE.Color('#FFD088')
+const FILL_COLOR_LOOKOUT = new THREE.Color('#FF9E44')
 const FILL_COLOR_LAPTOP = new THREE.Color('#4EB8FF')
 
 function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, introPhase }) {
@@ -314,47 +325,57 @@ export default memo(function RamenScene({
 
   const spotTarget = useMemo(() => {
     const obj = new THREE.Object3D()
-    obj.position.set(0.14, 0.88, -2.32)
+    obj.position.set(0.06, 0.84, -2.10)
     obj.updateMatrixWorld()
     return obj
   }, [])
 
   const snapLightsToShelfReady = useCallback(() => {
-    if (hemiLightRef.current) hemiLightRef.current.intensity = 0.16
-    if (dirLightRef.current) dirLightRef.current.intensity = 0.18
+    if (hemiLightRef.current) {
+      hemiLightRef.current.color.copy(HEMI_SKY_SHOP_EXT)
+      hemiLightRef.current.groundColor.copy(HEMI_GND_SHOP_EXT)
+      hemiLightRef.current.intensity = 0.34
+    }
+    if (dirLightRef.current) {
+      dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+      dirLightRef.current.color.copy(DIR_COLOR_SHOP)
+      dirLightRef.current.intensity = 0.24
+    }
 
-    spotTarget.position.set(0.14, 0.88, -2.32)
+    spotTarget.position.set(0.06, 0.84, -2.10)
     spotTarget.updateMatrixWorld()
 
     if (spotLightRef.current) {
-      spotLightRef.current.position.set(-0.5, 2.48, -0.88)
-      spotLightRef.current.color.copy(SPOT_COLOR_SHOP)
-      spotLightRef.current.intensity = 13.5
-      spotLightRef.current.distance = 10
-      spotLightRef.current.decay = 2
+      spotLightRef.current.position.set(-0.42, 2.48, -0.78)
+      spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
+      spotLightRef.current.intensity = 18.0
+      spotLightRef.current.distance = 11
+      spotLightRef.current.angle = 0.88
+      spotLightRef.current.penumbra = 0.80
+      spotLightRef.current.decay = 1.8
     }
     if (keyPointLightRef.current) {
-      keyPointLightRef.current.position.set(-0.38, 3.24, 0.92)
+      keyPointLightRef.current.position.set(-0.32, 3.05, 0.92)
       keyPointLightRef.current.color.copy(KEY_COLOR_OVERHEAD)
-      keyPointLightRef.current.intensity = 3.8
-      keyPointLightRef.current.distance = 5.2
-      keyPointLightRef.current.decay = 2
+      keyPointLightRef.current.intensity = 24.0
+      keyPointLightRef.current.distance = 11.5
+      keyPointLightRef.current.decay = 1.65
     }
     if (accentPointLightRef.current) {
-      accentPointLightRef.current.position.set(-0.08, 1.66, -2.05)
-      accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP)
-      accentPointLightRef.current.intensity = 4.2
-      accentPointLightRef.current.distance = 5.5
-      accentPointLightRef.current.decay = 2
+      accentPointLightRef.current.position.set(-0.14, 1.58, -1.35)
+      accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP_WARM)
+      accentPointLightRef.current.intensity = 11.5
+      accentPointLightRef.current.distance = 6.5
+      accentPointLightRef.current.decay = 1.75
     }
     if (fillPointLightRef.current) {
-      fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
+      fillPointLightRef.current.position.set(0.65, 1.74, -2.62)
       fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
-      fillPointLightRef.current.intensity = 3.6
-      fillPointLightRef.current.distance = 4.5
+      fillPointLightRef.current.intensity = 6.5
+      fillPointLightRef.current.distance = 5.5
       fillPointLightRef.current.decay = 2.0
     }
-    scene.environmentIntensity = 0.09
+    scene.environmentIntensity = 0.17
     lastLightPoseRef.current = 'shop_exterior'
   }, [scene, spotTarget])
 
@@ -515,7 +536,7 @@ export default memo(function RamenScene({
       }
 
       scene.environment = envRT.texture
-      scene.environmentIntensity = 0.09
+      scene.environmentIntensity = 0.17
 
       const nextTextures = await createRamenTexturesAsync(maxAnisotropy, {
         signal: controller.signal,
@@ -625,13 +646,13 @@ export default memo(function RamenScene({
     const lightBlend = 1 - Math.exp(-10 * dt)
 
     let pose = 'shop_exterior'
-    let targetHemi = 0.16
-    let targetDir = 0.18
-    let targetEnv = 0.09
-    let targetSpot = 13.5
-    let targetKey = 3.8
-    let targetAccent = 4.2
-    let targetFill = 3.6
+    let targetHemi = 0.34
+    let targetDir = 0.24
+    let targetEnv = 0.17
+    let targetSpot = 18.0
+    let targetKey = 24.0
+    let targetAccent = 11.5
+    let targetFill = 6.5
 
     if (!sceneReady) {
       pose = 'prewarm'
@@ -651,56 +672,127 @@ export default memo(function RamenScene({
       targetEnv = 0.06
       targetSpot = 1.5 * deskLightScale
       targetKey = 5.4 * deskLightScale
-      targetAccent = 2.1 * deskLightScale
+      targetAccent = 1.40 * deskLightScale
       targetFill = 0
     } else if (insidePastThreshold) {
-      pose = 'shop_lookout'
-      targetHemi = 0.22
-      targetDir = 0.24
-      targetEnv = 0.13
-      targetSpot = 13.5
-      targetKey = 5.8
-      targetAccent = 4.2
-      targetFill = 3.6
+      const lookoutActive =
+        SCRATCH_CAM_FWD.z >= 0.28 ||
+        (SCRATCH_CAM_FWD.z > 0.18 && lastLightPoseRef.current === 'shop_lookout')
+      if (lookoutActive) {
+        pose = 'shop_lookout'
+        targetHemi = 0.11
+        targetDir = 0.10
+        targetEnv = 0.05
+        targetSpot = 8.0
+        targetKey = 6.0
+        targetAccent = 2.8
+        targetFill = 3.0
+      } else {
+        pose = 'shop_interior'
+        targetHemi = 0.28
+        targetDir = 0.22
+        targetEnv = 0.14
+        targetSpot = 9.5
+        targetKey = 7.5
+        targetAccent = 8.0
+        targetFill = 2.8
+      }
     }
 
     const poseChanged = lastLightPoseRef.current !== pose
     if (poseChanged) {
       lastLightPoseRef.current = pose
       if (pose === 'prewarm' || pose === 'shop_exterior') {
-        spotTarget.position.set(0.14, 0.88, -2.32)
+        if (hemiLightRef.current) {
+          hemiLightRef.current.color.copy(HEMI_SKY_SHOP_EXT)
+          hemiLightRef.current.groundColor.copy(HEMI_GND_SHOP_EXT)
+        }
+        if (dirLightRef.current) {
+          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+          dirLightRef.current.color.copy(DIR_COLOR_SHOP)
+        }
+        spotTarget.position.set(0.06, 0.84, -2.10)
         spotTarget.updateMatrixWorld()
         if (spotLightRef.current) {
-          spotLightRef.current.position.set(-0.5, 2.48, -0.88)
-          spotLightRef.current.color.copy(SPOT_COLOR_SHOP)
-          spotLightRef.current.distance = 10
-          spotLightRef.current.decay = 2
+          spotLightRef.current.position.set(-0.42, 2.48, -0.78)
+          spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
+          spotLightRef.current.distance = 11
+          spotLightRef.current.angle = 0.88
+          spotLightRef.current.penumbra = 0.80
+          spotLightRef.current.decay = 1.8
         }
         if (keyPointLightRef.current) {
-          keyPointLightRef.current.position.set(-0.38, 3.24, 0.92)
+          keyPointLightRef.current.position.set(-0.32, 3.05, 0.92)
           keyPointLightRef.current.color.copy(KEY_COLOR_OVERHEAD)
-          keyPointLightRef.current.distance = 5.2
-          keyPointLightRef.current.decay = 2
+          keyPointLightRef.current.distance = 11.5
+          keyPointLightRef.current.decay = 1.65
         }
         if (accentPointLightRef.current) {
-          accentPointLightRef.current.position.set(-0.08, 1.66, -2.05)
-          accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP)
-          accentPointLightRef.current.distance = 5.5
-          accentPointLightRef.current.decay = 2
+          accentPointLightRef.current.position.set(-0.14, 1.58, -1.35)
+          accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP_WARM)
+          accentPointLightRef.current.distance = 6.5
+          accentPointLightRef.current.decay = 1.75
         }
         if (fillPointLightRef.current) {
-          fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
+          fillPointLightRef.current.position.set(0.65, 1.74, -2.62)
           fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
-          fillPointLightRef.current.distance = 4.5
+          fillPointLightRef.current.distance = 5.5
+          fillPointLightRef.current.decay = 2.0
+        }
+      } else if (pose === 'shop_interior') {
+        if (hemiLightRef.current) {
+          hemiLightRef.current.color.copy(HEMI_SKY_SHOP_INT)
+          hemiLightRef.current.groundColor.copy(HEMI_GND_SHOP_INT)
+        }
+        if (dirLightRef.current) {
+          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+          dirLightRef.current.color.copy(DIR_COLOR_SHOP)
+        }
+        spotTarget.position.set(0.06, 0.84, -2.10)
+        spotTarget.updateMatrixWorld()
+        if (spotLightRef.current) {
+          spotLightRef.current.position.set(-0.42, 2.48, -0.78)
+          spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
+          spotLightRef.current.distance = 11
+          spotLightRef.current.angle = 0.88
+          spotLightRef.current.penumbra = 0.80
+          spotLightRef.current.decay = 2.0
+        }
+        if (keyPointLightRef.current) {
+          keyPointLightRef.current.position.set(0.04, 1.98, -3.55)
+          keyPointLightRef.current.color.copy(KEY_COLOR_REAR_SHOP)
+          keyPointLightRef.current.distance = 6.5
+          keyPointLightRef.current.decay = 1.9
+        }
+        if (accentPointLightRef.current) {
+          accentPointLightRef.current.position.set(-0.14, 1.62, -1.75)
+          accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP_WARM)
+          accentPointLightRef.current.distance = 6.5
+          accentPointLightRef.current.decay = 1.9
+        }
+        if (fillPointLightRef.current) {
+          fillPointLightRef.current.position.set(0.36, 1.78, -2.42)
+          fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
+          fillPointLightRef.current.distance = 5.5
           fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'bedroom_desk') {
+        if (hemiLightRef.current) {
+          hemiLightRef.current.color.copy(HEMI_SKY_BEDROOM)
+          hemiLightRef.current.groundColor.copy(HEMI_GND_BEDROOM)
+        }
+        if (dirLightRef.current) {
+          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+          dirLightRef.current.color.copy(DIR_COLOR_BEDROOM)
+        }
         spotTarget.position.set(0.36, 1.40, 1.50)
         spotTarget.updateMatrixWorld()
         if (spotLightRef.current) {
           spotLightRef.current.position.set(0.36, 2.55, 2.55)
           spotLightRef.current.color.copy(SPOT_COLOR_SHELF)
           spotLightRef.current.distance = 4.5
+          spotLightRef.current.angle = 0.78
+          spotLightRef.current.penumbra = 0.72
           spotLightRef.current.decay = 2.0
         }
         if (keyPointLightRef.current) {
@@ -722,12 +814,22 @@ export default memo(function RamenScene({
           fillPointLightRef.current.decay = 2.2
         }
       } else if (pose === 'bedroom_shelf') {
+        if (hemiLightRef.current) {
+          hemiLightRef.current.color.copy(HEMI_SKY_BEDROOM)
+          hemiLightRef.current.groundColor.copy(HEMI_GND_BEDROOM)
+        }
+        if (dirLightRef.current) {
+          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+          dirLightRef.current.color.copy(DIR_COLOR_BEDROOM)
+        }
         spotTarget.position.set(0.36, 1.40, 1.50)
         spotTarget.updateMatrixWorld()
         if (spotLightRef.current) {
           spotLightRef.current.position.set(0.36, 2.55, 2.55)
           spotLightRef.current.color.copy(SPOT_COLOR_SHELF)
           spotLightRef.current.distance = 4.5
+          spotLightRef.current.angle = 0.78
+          spotLightRef.current.penumbra = 0.72
           spotLightRef.current.decay = 2.0
         }
         if (keyPointLightRef.current) {
@@ -737,10 +839,10 @@ export default memo(function RamenScene({
           keyPointLightRef.current.decay = 2.0
         }
         if (accentPointLightRef.current) {
-          accentPointLightRef.current.position.set(0.36, 1.40, 1.82)
+          accentPointLightRef.current.position.set(0.36, 1.38, 1.98)
           accentPointLightRef.current.color.copy(ACCENT_COLOR_DIORAMA)
-          accentPointLightRef.current.distance = 2.2
-          accentPointLightRef.current.decay = 2.0
+          accentPointLightRef.current.distance = 2.6
+          accentPointLightRef.current.decay = 1.9
         }
         if (fillPointLightRef.current) {
           fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
@@ -749,29 +851,39 @@ export default memo(function RamenScene({
           fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'shop_lookout') {
+        if (hemiLightRef.current) {
+          hemiLightRef.current.color.copy(HEMI_SKY_BEDROOM)
+          hemiLightRef.current.groundColor.copy(HEMI_GND_BEDROOM)
+        }
+        if (dirLightRef.current) {
+          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+          dirLightRef.current.color.copy(DIR_COLOR_BEDROOM)
+        }
         spotTarget.position.set(0.14, 0.88, -2.32)
         spotTarget.updateMatrixWorld()
         if (spotLightRef.current) {
           spotLightRef.current.position.set(-0.5, 2.48, -0.88)
-          spotLightRef.current.color.copy(SPOT_COLOR_SHOP)
+          spotLightRef.current.color.copy(SPOT_COLOR_SHOP_LOOKOUT)
           spotLightRef.current.distance = 10
-          spotLightRef.current.decay = 2
+          spotLightRef.current.angle = 0.78
+          spotLightRef.current.penumbra = 0.72
+          spotLightRef.current.decay = 2.0
         }
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(-1.82, 1.24, 5.18)
           keyPointLightRef.current.color.copy(KEY_COLOR_DESK)
-          keyPointLightRef.current.distance = 5.5
-          keyPointLightRef.current.decay = 1.9
+          keyPointLightRef.current.distance = 5.2
+          keyPointLightRef.current.decay = 2.0
         }
         if (accentPointLightRef.current) {
-          accentPointLightRef.current.position.set(-0.08, 1.66, -2.05)
-          accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP)
-          accentPointLightRef.current.distance = 5.5
-          accentPointLightRef.current.decay = 2
+          accentPointLightRef.current.position.set(1.52, 0.98, 5.82)
+          accentPointLightRef.current.color.copy(ACCENT_COLOR_BEDSIDE)
+          accentPointLightRef.current.distance = 4.0
+          accentPointLightRef.current.decay = 2.0
         }
         if (fillPointLightRef.current) {
-          fillPointLightRef.current.position.set(0.88, 1.66, -2.52)
-          fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
+          fillPointLightRef.current.position.set(0.12, 1.66, -1.65)
+          fillPointLightRef.current.color.copy(FILL_COLOR_LOOKOUT)
           fillPointLightRef.current.distance = 4.5
           fillPointLightRef.current.decay = 2.0
         }
@@ -813,15 +925,15 @@ export default memo(function RamenScene({
       <color attach="background" args={['#05070F']} />
       <fogExp2 attach="fog" args={['#060812', 0.014]} />
 
-      {/* 1. Midnight-indigo sky / warm cedar floor bounce */}
-      <hemisphereLight ref={hemiLightRef} args={['#28385c', '#140c08', 0.16]} />
+      {/* 1. Midnight-indigo sky / warm golden-amber floor bounce */}
+      <hemisphereLight ref={hemiLightRef} args={['#384e7c', '#6b3a18', 0.34]} />
 
       {/* 2. Cool moonlit rim light for anime three-point depth */}
       <directionalLight
         ref={dirLightRef}
         position={[-2.2, 3.8, 3.4]}
-        color="#6888c8"
-        intensity={0.18}
+        color="#7294d4"
+        intensity={0.24}
         castShadow={false}
       />
 
@@ -829,14 +941,14 @@ export default memo(function RamenScene({
       <primitive object={spotTarget} />
       <spotLight
         ref={spotLightRef}
-        position={[-0.5, 2.48, -0.88]}
+        position={[-0.42, 2.48, -0.78]}
         target={spotTarget}
-        color="#FFE2BA"
-        intensity={13.5}
-        distance={10}
-        decay={2}
-        angle={0.78}
-        penumbra={0.72}
+        color="#FFE0B4"
+        intensity={18.0}
+        distance={11}
+        decay={1.8}
+        angle={0.88}
+        penumbra={0.80}
         castShadow
         shadow-mapSize={[512, 512]}
         shadow-camera-near={0.6}
@@ -849,32 +961,32 @@ export default memo(function RamenScene({
       {/* 4. Key PointLight (overhead shop lamp / bedroom desk lamp) */}
       <pointLight
         ref={keyPointLightRef}
-        position={[-0.38, 3.24, 0.92]}
-        color="#FFD79E"
-        intensity={3.8}
-        distance={5.2}
-        decay={2}
+        position={[-0.32, 3.05, 0.92]}
+        color="#FFB864"
+        intensity={24.0}
+        distance={11.5}
+        decay={1.65}
         castShadow={false}
       />
 
       {/* 5. Accent PointLight (interior counter / bedside lamp / toy ramen diorama glow) */}
       <pointLight
         ref={accentPointLightRef}
-        position={[-0.08, 1.66, -2.05]}
-        color="#FF7838"
-        intensity={4.2}
-        distance={5.5}
-        decay={2}
+        position={[-0.14, 1.58, -1.35]}
+        color="#FF9B42"
+        intensity={11.5}
+        distance={6.5}
+        decay={1.75}
         castShadow={false}
       />
 
       {/* 6. Fill PointLight (kitchen hood warm fill / laptop screen spill) */}
       <pointLight
         ref={fillPointLightRef}
-        position={[0.88, 1.66, -2.52]}
-        color="#FFD294"
-        intensity={3.6}
-        distance={4.5}
+        position={[0.65, 1.74, -2.62]}
+        color="#FFD088"
+        intensity={6.5}
+        distance={5.5}
         decay={2.0}
         castShadow={false}
       />
