@@ -39,7 +39,6 @@ const HEMI_GND_SHOP_INT = new THREE.Color('#70401c')
 const DIR_COLOR_BEDROOM = new THREE.Color('#6888c8')
 const DIR_COLOR_SHOP = new THREE.Color('#7294d4')
 const SPOT_COLOR_SHOP_WARM = new THREE.Color('#FFE0B4')
-const SPOT_COLOR_SHOP_LOOKOUT = new THREE.Color('#FFE2BA')
 const SPOT_COLOR_SHELF = new THREE.Color('#FFD9A8')
 const KEY_COLOR_OVERHEAD = new THREE.Color('#FFB864')
 const KEY_COLOR_REAR_SHOP = new THREE.Color('#FFAE58')
@@ -48,8 +47,12 @@ const ACCENT_COLOR_SHOP_WARM = new THREE.Color('#FF9B42')
 const ACCENT_COLOR_BEDSIDE = new THREE.Color('#FF9844')
 const ACCENT_COLOR_DIORAMA = new THREE.Color('#FF9442')
 const FILL_COLOR_KITCHEN = new THREE.Color('#FFD088')
-const FILL_COLOR_LOOKOUT = new THREE.Color('#FF9E44')
 const FILL_COLOR_LAPTOP = new THREE.Color('#4EB8FF')
+
+const SPOT_TARGET_SHOP_INT = new THREE.Vector3(0.06, 0.84, -2.10)
+const SPOT_TARGET_SHOP_LOOKOUT = new THREE.Vector3(0.35, 1.22, -2.42)
+const FILL_POS_SHOP_INT = new THREE.Vector3(0.36, 1.78, -2.42)
+const FILL_POS_SHOP_LOOKOUT = new THREE.Vector3(0.18, 1.78, -2.35)
 
 function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, introPhase }) {
   const { camera, size } = useThree()
@@ -676,17 +679,17 @@ export default memo(function RamenScene({
       targetFill = 0
     } else if (insidePastThreshold) {
       const lookoutActive =
-        SCRATCH_CAM_FWD.z >= 0.28 ||
-        (SCRATCH_CAM_FWD.z > 0.18 && lastLightPoseRef.current === 'shop_lookout')
+        SCRATCH_CAM_FWD.z >= 0.22 ||
+        (SCRATCH_CAM_FWD.z > 0.12 && lastLightPoseRef.current === 'shop_lookout')
       if (lookoutActive) {
         pose = 'shop_lookout'
         targetHemi = 0.11
         targetDir = 0.10
         targetEnv = 0.05
-        targetSpot = 8.0
+        targetSpot = 18.5
         targetKey = 6.0
         targetAccent = 2.8
-        targetFill = 3.0
+        targetFill = 8.8
       } else {
         pose = 'shop_interior'
         targetHemi = 0.28
@@ -699,7 +702,13 @@ export default memo(function RamenScene({
       }
     }
 
-    const poseChanged = lastLightPoseRef.current !== pose
+    const prevPose = lastLightPoseRef.current
+    const poseChanged = prevPose !== pose
+    const isSmoothLookoutPan =
+      poseChanged &&
+      ((prevPose === 'shop_interior' && pose === 'shop_lookout') ||
+        (prevPose === 'shop_lookout' && pose === 'shop_interior'))
+
     if (poseChanged) {
       lastLightPoseRef.current = pose
       if (pose === 'prewarm' || pose === 'shop_exterior') {
@@ -740,23 +749,31 @@ export default memo(function RamenScene({
           fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'shop_interior') {
-        if (hemiLightRef.current) {
-          hemiLightRef.current.color.copy(HEMI_SKY_SHOP_INT)
-          hemiLightRef.current.groundColor.copy(HEMI_GND_SHOP_INT)
-        }
-        if (dirLightRef.current) {
-          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
-          dirLightRef.current.color.copy(DIR_COLOR_SHOP)
-        }
-        spotTarget.position.set(0.06, 0.84, -2.10)
-        spotTarget.updateMatrixWorld()
-        if (spotLightRef.current) {
-          spotLightRef.current.position.set(-0.42, 2.48, -0.78)
-          spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
-          spotLightRef.current.distance = 11
-          spotLightRef.current.angle = 0.88
-          spotLightRef.current.penumbra = 0.80
-          spotLightRef.current.decay = 2.0
+        if (!isSmoothLookoutPan) {
+          if (hemiLightRef.current) {
+            hemiLightRef.current.color.copy(HEMI_SKY_SHOP_INT)
+            hemiLightRef.current.groundColor.copy(HEMI_GND_SHOP_INT)
+          }
+          if (dirLightRef.current) {
+            dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+            dirLightRef.current.color.copy(DIR_COLOR_SHOP)
+          }
+          spotTarget.position.copy(SPOT_TARGET_SHOP_INT)
+          spotTarget.updateMatrixWorld()
+          if (spotLightRef.current) {
+            spotLightRef.current.position.set(-0.42, 2.48, -0.78)
+            spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
+            spotLightRef.current.distance = 11
+            spotLightRef.current.angle = 0.88
+            spotLightRef.current.penumbra = 0.80
+            spotLightRef.current.decay = 2.0
+          }
+          if (fillPointLightRef.current) {
+            fillPointLightRef.current.position.copy(FILL_POS_SHOP_INT)
+            fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
+            fillPointLightRef.current.distance = 5.5
+            fillPointLightRef.current.decay = 2.0
+          }
         }
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(0.04, 1.98, -3.55)
@@ -769,12 +786,6 @@ export default memo(function RamenScene({
           accentPointLightRef.current.color.copy(ACCENT_COLOR_SHOP_WARM)
           accentPointLightRef.current.distance = 6.5
           accentPointLightRef.current.decay = 1.9
-        }
-        if (fillPointLightRef.current) {
-          fillPointLightRef.current.position.set(0.36, 1.78, -2.42)
-          fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
-          fillPointLightRef.current.distance = 5.5
-          fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'bedroom_desk') {
         if (hemiLightRef.current) {
@@ -851,23 +862,31 @@ export default memo(function RamenScene({
           fillPointLightRef.current.decay = 2.0
         }
       } else if (pose === 'shop_lookout') {
-        if (hemiLightRef.current) {
-          hemiLightRef.current.color.copy(HEMI_SKY_BEDROOM)
-          hemiLightRef.current.groundColor.copy(HEMI_GND_BEDROOM)
-        }
-        if (dirLightRef.current) {
-          dirLightRef.current.position.set(-2.2, 3.8, 3.4)
-          dirLightRef.current.color.copy(DIR_COLOR_BEDROOM)
-        }
-        spotTarget.position.set(0.14, 0.88, -2.32)
-        spotTarget.updateMatrixWorld()
-        if (spotLightRef.current) {
-          spotLightRef.current.position.set(-0.5, 2.48, -0.88)
-          spotLightRef.current.color.copy(SPOT_COLOR_SHOP_LOOKOUT)
-          spotLightRef.current.distance = 10
-          spotLightRef.current.angle = 0.78
-          spotLightRef.current.penumbra = 0.72
-          spotLightRef.current.decay = 2.0
+        if (!isSmoothLookoutPan) {
+          if (hemiLightRef.current) {
+            hemiLightRef.current.color.copy(HEMI_SKY_BEDROOM)
+            hemiLightRef.current.groundColor.copy(HEMI_GND_BEDROOM)
+          }
+          if (dirLightRef.current) {
+            dirLightRef.current.position.set(-2.2, 3.8, 3.4)
+            dirLightRef.current.color.copy(DIR_COLOR_BEDROOM)
+          }
+          spotTarget.position.copy(SPOT_TARGET_SHOP_LOOKOUT)
+          spotTarget.updateMatrixWorld()
+          if (spotLightRef.current) {
+            spotLightRef.current.position.set(-0.42, 2.48, -0.78)
+            spotLightRef.current.color.copy(SPOT_COLOR_SHOP_WARM)
+            spotLightRef.current.distance = 8.2
+            spotLightRef.current.angle = 0.98
+            spotLightRef.current.penumbra = 0.85
+            spotLightRef.current.decay = 1.8
+          }
+          if (fillPointLightRef.current) {
+            fillPointLightRef.current.position.copy(FILL_POS_SHOP_LOOKOUT)
+            fillPointLightRef.current.color.copy(FILL_COLOR_KITCHEN)
+            fillPointLightRef.current.distance = 5.4
+            fillPointLightRef.current.decay = 1.85
+          }
         }
         if (keyPointLightRef.current) {
           keyPointLightRef.current.position.set(-1.82, 1.24, 5.18)
@@ -881,12 +900,45 @@ export default memo(function RamenScene({
           accentPointLightRef.current.distance = 4.0
           accentPointLightRef.current.decay = 2.0
         }
-        if (fillPointLightRef.current) {
-          fillPointLightRef.current.position.set(0.12, 1.66, -1.65)
-          fillPointLightRef.current.color.copy(FILL_COLOR_LOOKOUT)
-          fillPointLightRef.current.distance = 4.5
-          fillPointLightRef.current.decay = 2.0
-        }
+      }
+    }
+
+    // Smoothly blend global ambient & in-shop kitchen lights across shop_interior <-> shop_lookout panning
+    if (pose === 'shop_interior' || pose === 'shop_lookout') {
+      const toLookout = pose === 'shop_lookout'
+      if (hemiLightRef.current) {
+        hemiLightRef.current.color.lerp(toLookout ? HEMI_SKY_BEDROOM : HEMI_SKY_SHOP_INT, lightBlend)
+        hemiLightRef.current.groundColor.lerp(
+          toLookout ? HEMI_GND_BEDROOM : HEMI_GND_SHOP_INT,
+          lightBlend
+        )
+      }
+      if (dirLightRef.current) {
+        dirLightRef.current.color.lerp(toLookout ? DIR_COLOR_BEDROOM : DIR_COLOR_SHOP, lightBlend)
+      }
+      spotTarget.position.lerp(
+        toLookout ? SPOT_TARGET_SHOP_LOOKOUT : SPOT_TARGET_SHOP_INT,
+        lightBlend
+      )
+      spotTarget.updateMatrixWorld()
+      if (spotLightRef.current) {
+        spotLightRef.current.color.lerp(SPOT_COLOR_SHOP_WARM, lightBlend)
+        spotLightRef.current.distance += ((toLookout ? 8.2 : 11) - spotLightRef.current.distance) * lightBlend
+        spotLightRef.current.angle += ((toLookout ? 0.98 : 0.88) - spotLightRef.current.angle) * lightBlend
+        spotLightRef.current.penumbra +=
+          ((toLookout ? 0.85 : 0.80) - spotLightRef.current.penumbra) * lightBlend
+        spotLightRef.current.decay += ((toLookout ? 1.8 : 2.0) - spotLightRef.current.decay) * lightBlend
+      }
+      if (fillPointLightRef.current) {
+        fillPointLightRef.current.position.lerp(
+          toLookout ? FILL_POS_SHOP_LOOKOUT : FILL_POS_SHOP_INT,
+          lightBlend
+        )
+        fillPointLightRef.current.color.lerp(FILL_COLOR_KITCHEN, lightBlend)
+        fillPointLightRef.current.distance +=
+          ((toLookout ? 5.4 : 5.5) - fillPointLightRef.current.distance) * lightBlend
+        fillPointLightRef.current.decay +=
+          ((toLookout ? 1.85 : 2.0) - fillPointLightRef.current.decay) * lightBlend
       }
     }
 
@@ -901,14 +953,15 @@ export default memo(function RamenScene({
       }
     }
 
-    updateIntensity(hemiLightRef, targetHemi, poseChanged)
-    updateIntensity(dirLightRef, targetDir, poseChanged)
-    updateIntensity(spotLightRef, targetSpot, poseChanged)
+    const snapAmbientAndKitchen = poseChanged && !isSmoothLookoutPan
+    updateIntensity(hemiLightRef, targetHemi, snapAmbientAndKitchen)
+    updateIntensity(dirLightRef, targetDir, snapAmbientAndKitchen)
+    updateIntensity(spotLightRef, targetSpot, snapAmbientAndKitchen)
     updateIntensity(keyPointLightRef, targetKey, poseChanged)
     updateIntensity(accentPointLightRef, targetAccent, poseChanged)
-    updateIntensity(fillPointLightRef, targetFill, poseChanged)
+    updateIntensity(fillPointLightRef, targetFill, snapAmbientAndKitchen)
 
-    if (poseChanged) {
+    if (snapAmbientAndKitchen) {
       scene.environmentIntensity = targetEnv
     } else {
       scene.environmentIntensity += (targetEnv - scene.environmentIntensity) * lightBlend
