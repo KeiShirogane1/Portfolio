@@ -19,7 +19,9 @@ function RamenChunkLoader() {
         color: '#f5efe4',
         display: 'grid',
         placeItems: 'center',
-        padding: '1rem',
+        boxSizing: 'border-box',
+        padding:
+          'calc(env(safe-area-inset-top, 0px) + 0.85rem) calc(env(safe-area-inset-right, 0px) + 0.85rem) calc(env(safe-area-inset-bottom, 0px) + 0.85rem) calc(env(safe-area-inset-left, 0px) + 0.85rem)',
         fontFamily: 'var(--font-display, system-ui, sans-serif)'
       }}
     >
@@ -37,6 +39,9 @@ function RamenChunkLoader() {
         style={{
           position: 'relative',
           width: 'min(100%, 420px)',
+          maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.7rem)',
+          overflowY: 'auto',
+          boxSizing: 'border-box',
           display: 'grid',
           gap: '1rem',
           padding: '1.15rem 1.15rem 1.05rem',
@@ -49,7 +54,7 @@ function RamenChunkLoader() {
         <div
           aria-hidden="true"
           style={{
-            height: '210px',
+            height: 'clamp(88px, 26dvh, 210px)',
             borderRadius: '10px',
             border: '1px solid rgba(42, 25, 18, 0.9)',
             background: '#0d0a09',
@@ -139,7 +144,9 @@ export default function App() {
           role="alert"
           style={{
             minHeight: '100dvh',
-            padding: '2rem',
+            boxSizing: 'border-box',
+            padding:
+              'calc(env(safe-area-inset-top, 0px) + 1.5rem) calc(env(safe-area-inset-right, 0px) + 1.5rem) calc(env(safe-area-inset-bottom, 0px) + 1.5rem) calc(env(safe-area-inset-left, 0px) + 1.5rem)',
             background: '#0D0A09',
             color: '#F5EFE4',
             fontFamily: 'var(--font-display, system-ui, sans-serif)',
@@ -147,7 +154,7 @@ export default function App() {
             placeItems: 'center'
           }}
         >
-          <div style={{ maxWidth: '460px', width: '100%', display: 'grid', gap: '1rem' }}>
+          <div style={{ maxWidth: '460px', width: '100%', maxHeight: '100%', overflowY: 'auto', display: 'grid', gap: '1rem' }}>
             <span
               style={{
                 color: '#E5B060',

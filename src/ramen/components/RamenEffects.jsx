@@ -1,7 +1,8 @@
 import { forwardRef, memo, useEffect, useMemo } from 'react'
+import { useThree } from '@react-three/fiber'
 import { EffectComposer, Bloom, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing'
-import { Uniform } from 'three'
+import { HalfFloatType, Uniform, UnsignedByteType } from 'three'
 
 const ANIME_GRADE_FRAGMENT = /* glsl */ `
 uniform float uShadowLift;
@@ -83,11 +84,22 @@ const AnimeGrade = forwardRef(function AnimeGrade(props, ref) {
 })
 
 export default memo(function RamenEffects({ quality }) {
+  const gl = useThree((s) => s.gl)
   const isMobile = Boolean(quality?.isMobile)
   const bloomIntensity = isMobile ? 0.48 : 0.62
 
+  const frameBufferType = useMemo(() => {
+    const rawGl = typeof gl?.getContext === 'function' ? gl.getContext() : null
+    if (!rawGl) return HalfFloatType
+    const supportsHalfFloat = Boolean(
+      rawGl.getExtension('EXT_color_buffer_float') ||
+        rawGl.getExtension('EXT_color_buffer_half_float')
+    )
+    return supportsHalfFloat ? HalfFloatType : UnsignedByteType
+  }, [gl])
+
   return (
-    <EffectComposer multisampling={0}>
+    <EffectComposer multisampling={0} frameBufferType={frameBufferType}>
       <Bloom
         mipmapBlur
         luminanceThreshold={1.04}

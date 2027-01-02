@@ -17,8 +17,11 @@ const RETURN_DURATION_SEC = 0.46
 const NO_RAYCAST = () => null
 const GLOW_BASE_COLOR = new THREE.Color('#ffbd63')
 const REST_SURFACE_TINT = new THREE.Color('#ffffff')
-const OPEN_ART_TINT = new THREE.Color('#a49b8c')
+const OPEN_ART_TINT = new THREE.Color('#766e64')
+const OPEN_MAT_TINT = new THREE.Color('#968d7e')
 const OPEN_FRAME_TINT = new THREE.Color('#bcb3a6')
+const FRAME_HOVER_EMISSIVE = new THREE.Color('#ffbe78')
+const FRAME_OPEN_EMISSIVE = new THREE.Color('#3b2416')
 
 const SCRATCH_FWD = new THREE.Vector3()
 const SCRATCH_TARGET_POS = new THREE.Vector3()
@@ -146,7 +149,7 @@ function WallPainting({
     const artW = Math.min(artH * imgAspect, matOuterW - 0.04)
     const finalArtH = artW / imgAspect
 
-    const parts = [
+    const frameParts = [
       // Dark cedar/walnut outer frame (#2e1b11)
       makeColoredBox(fw, railW, fd, 0, fh / 2 - railW / 2, -0.005, '#2e1b11'),
       makeColoredBox(fw, railW, fd, 0, -fh / 2 + railW / 2, -0.005, '#2e1b11'),
@@ -159,6 +162,11 @@ function WallPainting({
       makeColoredBox(filletW, matOuterH, 0.015, -innerW / 2 + filletW / 2, 0, -0.0085, '#b88c46'),
       makeColoredBox(filletW, matOuterH, 0.015, innerW / 2 - filletW / 2, 0, -0.0085, '#b88c46'),
 
+      // Solid dark wood backing board (#22140d)
+      makeColoredBox(innerW, innerH, 0.006, 0, 0, -0.013, '#22140d'),
+    ]
+
+    const matParts = [
       // Cream aged-paper mat (#ede2cb) framing the recessed artwork window
       makeColoredBox(
         matOuterW,
@@ -196,14 +204,15 @@ function WallPainting({
         -0.006,
         '#ede2cb'
       ),
-
-      // Solid dark wood backing board (#22140d)
-      makeColoredBox(innerW, innerH, 0.006, 0, 0, -0.013, '#22140d'),
     ]
 
-    const frameMatGeo = mergeGeometries(parts, false)
-    for (let i = 0; i < parts.length; i += 1) {
-      parts[i].dispose()
+    const frameMatGeo = mergeGeometries(frameParts, false)
+    for (let i = 0; i < frameParts.length; i += 1) {
+      frameParts[i].dispose()
+    }
+    const matPaperGeo = mergeGeometries(matParts, false)
+    for (let i = 0; i < matParts.length; i += 1) {
+      matParts[i].dispose()
     }
 
     const artGeo = new THREE.PlaneGeometry(artW, finalArtH)
@@ -219,14 +228,25 @@ function WallPainting({
       emissiveIntensity: 0,
     })
 
+    const matPaperMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.2,
+      emissive: '#d8c5a4',
+      emissiveIntensity: 0.02,
+    })
+
     const artMat = new THREE.MeshStandardMaterial({
       map: paintingMap,
+      emissiveMap: paintingMap,
       color: '#ffffff',
       roughness: 0.94,
       metalness: 0.0,
-      envMapIntensity: 0.22,
-      emissive: '#fff6e6',
-      emissiveIntensity: 0.04,
+      envMapIntensity: 0.18,
+      emissive: '#f2e2c8',
+      emissiveIntensity: 0.05,
     })
 
     const hitProxyMat = new THREE.MeshBasicMaterial({ visible: false })
@@ -241,10 +261,12 @@ function WallPainting({
 
     return {
       frameMatGeo,
+      matPaperGeo,
       artGeo,
       hitProxyGeo,
       outlineFrameGeo,
       frameMat,
+      matPaperMat,
       artMat,
       hitProxyMat,
       outlineMat,
@@ -254,10 +276,12 @@ function WallPainting({
   useEffect(() => {
     return () => {
       assets.frameMatGeo.dispose()
+      assets.matPaperGeo.dispose()
       assets.artGeo.dispose()
       assets.hitProxyGeo.dispose()
       assets.outlineFrameGeo.dispose()
       assets.frameMat.dispose()
+      assets.matPaperMat.dispose()
       assets.artMat.dispose()
       assets.hitProxyMat.dispose()
       assets.outlineMat.dispose()
@@ -326,12 +350,22 @@ function WallPainting({
 
     const syncSurfaceExposure = (uFactor) => {
       assets.artMat.color.lerpColors(REST_SURFACE_TINT, OPEN_ART_TINT, uFactor)
+      assets.matPaperMat.color.lerpColors(REST_SURFACE_TINT, OPEN_MAT_TINT, uFactor)
       assets.frameMat.color.lerpColors(REST_SURFACE_TINT, OPEN_FRAME_TINT, uFactor)
-      const targetFrameEmissive = highlightNow ? 0.06 : 0
-      if (assets.frameMat.emissiveIntensity !== targetFrameEmissive) {
-        assets.frameMat.emissiveIntensity = targetFrameEmissive
+
+      if (uFactor > 0.02) {
+        assets.frameMat.emissive.copy(FRAME_OPEN_EMISSIVE)
+        assets.frameMat.emissiveIntensity = 0.28 * uFactor
+      } else {
+        assets.frameMat.emissive.copy(FRAME_HOVER_EMISSIVE)
+        assets.frameMat.emissiveIntensity = highlightNow ? 0.06 : 0
       }
-      const targetArtEmissive = highlightNow ? 0.08 : 0.04 * (1 - uFactor)
+
+      const targetMatEmissive = 0.02 + 0.42 * uFactor
+      if (Math.abs(assets.matPaperMat.emissiveIntensity - targetMatEmissive) > 1e-4) {
+        assets.matPaperMat.emissiveIntensity = targetMatEmissive
+      }
+      const targetArtEmissive = uFactor > 0.02 ? 0.05 + 0.54 * uFactor : highlightNow ? 0.09 : 0.05
       if (Math.abs(assets.artMat.emissiveIntensity - targetArtEmissive) > 1e-4) {
         assets.artMat.emissiveIntensity = targetArtEmissive
       }
@@ -341,7 +375,9 @@ function WallPainting({
     if (!group) return
     group.userData.keepVisible = paintingPhase !== 'closed'
 
-    const inspectDist = state.camera.aspect < 0.78 ? 0.90 : 0.86
+    const camAspect = state.camera.aspect
+    const inspectDist = camAspect > 1.85 ? 0.72 : camAspect < 0.78 ? 0.94 : 0.86
+    const openScale = camAspect > 1.85 ? 0.68 : 1
     SCRATCH_FWD.set(0, 0, -1).applyQuaternion(state.camera.quaternion)
     SCRATCH_TARGET_POS.copy(state.camera.position).addScaledVector(SCRATCH_FWD, inspectDist)
 
@@ -373,6 +409,7 @@ function WallPainting({
           onPaintingReturnComplete?.()
         }
       }
+      group.scale.setScalar(1 + (openScale - 1) * animProgressRef.current)
       syncSurfaceExposure(animProgressRef.current)
       return
     }
@@ -382,6 +419,7 @@ function WallPainting({
       completedPhaseRef.current = null
       group.position.copy(restPos)
       group.quaternion.copy(restQuat)
+      group.scale.setScalar(1)
       syncSurfaceExposure(0)
       return
     }
@@ -391,6 +429,7 @@ function WallPainting({
       completedPhaseRef.current = null
       group.position.copy(SCRATCH_TARGET_POS)
       group.quaternion.copy(state.camera.quaternion)
+      group.scale.setScalar(openScale)
       syncSurfaceExposure(1)
       return
     }
@@ -415,6 +454,7 @@ function WallPainting({
 
     group.position.copy(SCRATCH_POS)
     group.quaternion.slerpQuaternions(restQuat, state.camera.quaternion, e)
+    group.scale.setScalar(1 + (openScale - 1) * e)
     syncSurfaceExposure(e)
 
     if (paintingPhase === 'lifting' && u >= 1 && completedPhaseRef.current !== 'lifting') {
@@ -436,6 +476,7 @@ function WallPainting({
   }
 
   const handlePointerOver = (e) => {
+    if (e.pointerType === 'touch') return
     if (!canHit) return
     e.stopPropagation()
     hoveredRef.current = true
@@ -443,6 +484,7 @@ function WallPainting({
   }
 
   const handlePointerOut = (e) => {
+    if (e.pointerType === 'touch') return
     e.stopPropagation()
     hoveredRef.current = false
     syncHoverReport(false)
@@ -455,10 +497,19 @@ function WallPainting({
       position={WALL_PAINTING_REST_POS}
       rotation={WALL_PAINTING_REST_ROT}
     >
-      {/* 1. Merged vertex-colored walnut frame, gold inner fillet, cream mat & backing */}
+      {/* 1. Merged vertex-colored walnut frame, gold inner fillet & backing */}
       <mesh
         geometry={assets.frameMatGeo}
         material={assets.frameMat}
+        castShadow={false}
+        receiveShadow
+        raycast={NO_RAYCAST}
+      />
+
+      {/* 1b. Cream aged-paper mat board with balanced backlit warmth on close inspection */}
+      <mesh
+        geometry={assets.matPaperGeo}
+        material={assets.matPaperMat}
         castShadow={false}
         receiveShadow
         raycast={NO_RAYCAST}

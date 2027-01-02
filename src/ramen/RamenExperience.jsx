@@ -236,8 +236,8 @@ export default function RamenExperience() {
   )
 
   const quality = useMemo(
-    () => computeQualityProfile(framing.isMobile, perfDegraded),
-    [framing.isMobile, perfDegraded]
+    () => computeQualityProfile(framing.isMobileDevice, perfDegraded),
+    [framing.isMobileDevice, perfDegraded]
   )
 
   const adaptiveDpr = useMemo(() => {
@@ -987,6 +987,13 @@ export default function RamenExperience() {
     if (introPhaseRef.current !== 'shelf_ready') return
     if (menuPhaseRef.current !== 'closed') return
     if (paintingPhaseRef.current !== 'closed') return
+    if (
+      e.pointerType === 'touch' &&
+      dragStateRef.current.activeId !== null &&
+      dragStateRef.current.activeId !== e.pointerId
+    ) {
+      return
+    }
     dragStateRef.current = {
       activeId: e.pointerId,
       startX: e.clientX,
@@ -999,16 +1006,18 @@ export default function RamenExperience() {
 
   const handlePointerMove = (e) => {
     if (introPhaseRef.current !== 'shelf_ready') return
-    let rect = canvasRectRef.current
-    if (!rect || rect.width <= 0 || rect.height <= 0) {
-      rect = canvasWrapRef.current?.getBoundingClientRect() ?? null
-      canvasRectRef.current = rect
-    }
-    if (rect && rect.width > 0 && rect.height > 0) {
-      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1
-      const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1)
-      pointerParallaxRef.current.x = THREE.MathUtils.clamp(nx, -1, 1)
-      pointerParallaxRef.current.y = THREE.MathUtils.clamp(ny, -1, 1)
+    if (e.pointerType !== 'touch') {
+      let rect = canvasRectRef.current
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        rect = canvasWrapRef.current?.getBoundingClientRect() ?? null
+        canvasRectRef.current = rect
+      }
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1
+        const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+        pointerParallaxRef.current.x = THREE.MathUtils.clamp(nx, -1, 1)
+        pointerParallaxRef.current.y = THREE.MathUtils.clamp(ny, -1, 1)
+      }
     }
 
     const drag = dragStateRef.current
@@ -1016,10 +1025,12 @@ export default function RamenExperience() {
     if (menuPhaseRef.current !== 'closed' || paintingPhaseRef.current !== 'closed') return
 
     const isHeadTurnActive = currentProgressRef.current >= 0.88 && menuPhaseRef.current === 'closed'
+    const isTouch = e.pointerType === 'touch'
 
     if (isHeadTurnActive) {
       const distMoved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
-      if (!drag.captured && distMoved > 4) {
+      const shouldCapture = isTouch ? distMoved >= 10 : distMoved > 4
+      if (!drag.captured && shouldCapture) {
         drag.captured = true
         try {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -1044,7 +1055,8 @@ export default function RamenExperience() {
       }
     } else {
       const totalDy = e.clientY - drag.startY
-      if (!drag.captured && Math.abs(totalDy) > 6) {
+      const shouldCapture = isTouch ? Math.abs(totalDy) >= 10 : Math.abs(totalDy) > 6
+      if (!drag.captured && shouldCapture) {
         drag.captured = true
         try {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -1068,6 +1080,10 @@ export default function RamenExperience() {
   }
 
   const releasePointerDrag = (e) => {
+    if (e.pointerType === 'touch') {
+      pointerParallaxRef.current.x = 0
+      pointerParallaxRef.current.y = 0
+    }
     const drag = dragStateRef.current
     if (drag.activeId !== e.pointerId) return
     if (drag.captured) {

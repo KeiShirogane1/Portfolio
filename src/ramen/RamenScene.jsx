@@ -1,4 +1,4 @@
-import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -57,6 +57,41 @@ const FILL_POS_SHOP_LOOKOUT = new THREE.Vector3(0.18, 1.78, -2.35)
 
 function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, paintingActive, introPhase }) {
   const { camera, size } = useThree()
+  const promptSizeRef = useRef({ width: 205, height: 34 })
+  const padRef = useRef({ top: 14, right: 14, bottom: 15, left: 14 })
+
+  useLayoutEffect(() => {
+    const el = menuPromptRef?.current
+    if (!el) return
+    const measure = () => {
+      const w = el.offsetWidth
+      const h = el.offsetHeight
+      if (w > 0 && h > 0) {
+        promptSizeRef.current.width = w
+        promptSizeRef.current.height = h
+      }
+      const parent = el.parentElement
+      if (parent) {
+        const cs = window.getComputedStyle(parent)
+        padRef.current.top = parseFloat(cs.paddingTop) || 0
+        padRef.current.right = parseFloat(cs.paddingRight) || 0
+        padRef.current.bottom = parseFloat(cs.paddingBottom) || 0
+        padRef.current.left = parseFloat(cs.paddingLeft) || 0
+      }
+    }
+    measure()
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure)
+      ro.observe(el)
+      if (el.parentElement) ro.observe(el.parentElement)
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [menuPromptRef, canInspectMenu, menuOpen, paintingActive, introPhase])
 
   useFrame(() => {
     const el = menuPromptRef?.current
@@ -104,10 +139,33 @@ function MenuPromptProjector({ menuPromptRef, canInspectMenu, menuOpen, painting
     const px = (SCRATCH_MENU_NDC.x * 0.5 + 0.5) * size.width
     const py = (-SCRATCH_MENU_NDC.y * 0.5 + 0.5) * size.height
 
+    const pw = promptSizeRef.current.width
+    const ph = promptSizeRef.current.height
+    const pad = padRef.current
+    const isLandscapeMobile = size.width > size.height && size.height <= 500
+    const isCompactMobile = size.width <= 520
+
+    const edgeLeft = Math.max(8, pad.left)
+    const edgeRight = Math.max(8, pad.right)
+    const topHudReserve = pad.top + (isLandscapeMobile ? 54 : isCompactMobile ? 62 : 78)
+    const bottomHudReserve =
+      pad.bottom + (isLandscapeMobile ? 66 : isCompactMobile ? 108 : size.width <= 1020 ? 114 : 78)
+
+    let leftX = px + 12
+    if (leftX + pw > size.width - edgeRight) {
+      leftX = px - 12 - pw
+    }
+    const maxLeft = Math.max(edgeLeft, size.width - edgeRight - pw)
+    leftX = THREE.MathUtils.clamp(leftX, edgeLeft, maxLeft)
+
+    const minTop = topHudReserve
+    const maxTop = Math.max(minTop, size.height - bottomHudReserve - ph)
+    const topY = THREE.MathUtils.clamp(py - ph * 0.5, minTop, maxTop)
+
     el.style.visibility = 'visible'
     el.style.opacity = '1'
     el.style.pointerEvents = 'auto'
-    el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(12px, -50%)`
+    el.style.transform = `translate3d(${leftX.toFixed(1)}px, ${topY.toFixed(1)}px, 0)`
   }, 0)
 
   return null
@@ -497,10 +555,14 @@ export default memo(function RamenScene({
   const exteriorVisible = !sceneReady || !inActiveIntro
   const interiorVisible = !sceneReady || !inActiveIntro
 
-  const maxAnisotropy = useMemo(
-    () => Math.min(16, gl.capabilities.getMaxAnisotropy()),
-    [gl]
-  )
+  const maxAnisotropy = useMemo(() => {
+    const coarseOrNarrow =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)')?.matches ||
+        Math.min(window.innerWidth || 1440, window.innerHeight || 900) <= 500)
+    const cap = coarseOrNarrow ? 4 : 16
+    return Math.min(cap, gl.capabilities.getMaxAnisotropy())
+  }, [gl])
 
   useEffect(() => {
     let cancelled = false

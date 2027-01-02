@@ -352,6 +352,30 @@
   transform: translate(-50%, 0);
 }
 
+.flipbookOverlay .flipbook .oshinagaki__portraitTouchCue {
+  display: none;
+}
+
+@media (hover: none) {
+  .flipbookOverlay .flipbook .oshinagaki__portraitBtn.is-painting .oshinagaki__portraitTouchCue {
+    display: inline-flex;
+    align-items: center;
+    position: absolute;
+    right: 0.34rem;
+    bottom: 0.34rem;
+    padding: 0.14rem 0.42rem;
+    border-radius: 9999px;
+    border: 1px solid rgba(216, 170, 98, 0.72);
+    background: rgba(25, 16, 12, 0.88);
+    color: #f9f3e5;
+    font-family: 'JetBrains Mono', var(--font-mono, ui-monospace, monospace);
+    font-size: 0.46rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+  }
+}
+
 .flipbookOverlay .flipbook .oshinagaki__coverIdentity {
   display: flex;
   flex-direction: column;
@@ -733,6 +757,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
   padding-bottom: 0.32rem;
   scrollbar-width: thin;
   scrollbar-color: #98743d rgba(120, 86, 44, 0.14);
@@ -1549,6 +1574,154 @@
   }
 }
 
+@media (max-width: 420px) {
+  .flipbookOverlay .flipbook .oshinagaki__pageInner,
+  .flipbookOverlay .flipbook .oshinagaki__coverInner {
+    padding: 0.26rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__frame {
+    padding: 0.32rem 0.28rem;
+    gap: 0.24rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__head {
+    gap: 0.18rem;
+    padding-bottom: 0.18rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__headRight {
+    flex-shrink: 0;
+    gap: 0.18rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__coverTag {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.06rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__coverLeader {
+    grid-template-columns: 1fr;
+    gap: 0.04rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__title {
+    font-size: 0.62rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__folio,
+  .flipbookOverlay .flipbook .oshinagaki__stealthAdd {
+    font-size: 0.44rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__stealthAdd {
+    margin-left: 0.14rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__statHero {
+    padding: 0.3rem 0.34rem;
+    gap: 0.24rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__compactCard {
+    grid-template-columns: 1fr;
+    gap: 0.22rem;
+    padding: 0.24rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__compactThumbWrap {
+    max-height: 48px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .flipbookOverlay .flipbook .oshinagaki__pageInner,
+  .flipbookOverlay .flipbook .oshinagaki__coverInner {
+    padding: 0.38rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__frame {
+    padding: 0.4rem 0.44rem;
+    gap: 0.24rem;
+    box-shadow: inset 0 0 0 2px #f6eedc, inset 0 0 0 3px rgba(120, 86, 44, 0.32);
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__pageScroll {
+    gap: 0.24rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__head {
+    padding-bottom: 0.18rem;
+    gap: 0.28rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__courseJp {
+    font-size: 0.48rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__title {
+    font-size: 0.72rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__hanko {
+    min-width: 20px;
+    height: 20px;
+    font-size: 0.48rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__hanko--lg {
+    width: 32px;
+    height: 32px;
+    font-size: 0.66rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__portraitFrame {
+    max-height: 92px;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__portraitImg--photo {
+    object-fit: contain;
+    object-position: center top;
+    background: #ffffff;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__coverName {
+    font-size: 0.82rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__coverRole,
+  .flipbookOverlay .flipbook .oshinagaki__coverTagline,
+  .flipbookOverlay .flipbook .oshinagaki__coverLeader {
+    font-size: 0.54rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__thumbWrap {
+    max-height: 58px;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__compactCard {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 0.34rem;
+    padding: 0.24rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__contribGraph {
+    --contrib-cell: 7px;
+    --contrib-gap: 1.5px;
+    --contrib-gutter: 1.32rem;
+  }
+
+  .flipbookOverlay .flipbook .oshinagaki__colophonHero {
+    gap: 0.42rem;
+    padding: 0.34rem 0.42rem;
+  }
+
+  .flipbookOverlay .flipbook .flipbook__indexBtn {
+    padding: 0.22rem 0.36rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flipbookOverlay .flipbook .oshinagaki__hanko,
   .flipbookOverlay .flipbook .oshinagaki__hanko--lg {
@@ -1578,15 +1751,17 @@
   place-items: center;
   padding:
     calc(env(safe-area-inset-top, 0px) + 0.85rem)
-    clamp(0.75rem, 2.5vw, 1.5rem)
-    calc(env(safe-area-inset-bottom, 0px) + 0.85rem);
+    calc(env(safe-area-inset-right, 0px) + clamp(0.75rem, 2.5vw, 1.5rem))
+    calc(env(safe-area-inset-bottom, 0px) + 0.85rem)
+    calc(env(safe-area-inset-left, 0px) + clamp(0.75rem, 2.5vw, 1.5rem));
   background: rgba(10, 7, 5, 0.84);
 }
 
 .shareSheet.offCal {
   width: min(760px, 100%);
-  max-height: calc(100dvh - 1.7rem);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.7rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1.5px solid rgba(216, 170, 98, 0.56);
   border-radius: 10px;
   background: #170f0b;
@@ -1975,5 +2150,63 @@
   .offCal__body {
     grid-template-columns: 1fr;
     padding: 0.95rem 1rem 1.1rem;
+  }
+}
+
+@media (max-width: 960px), (hover: none) and (pointer: coarse) {
+  .shareSheet__field input,
+  .shareSheet__field select,
+  .shareSheet__field textarea,
+  .offCal__monthSelect {
+    font-size: 16px;
+  }
+
+  .offCal__monthSelect {
+    height: auto;
+    min-height: 34px;
+    padding-block: 0.2rem;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .shareSheet__backdrop {
+    padding:
+      calc(env(safe-area-inset-top, 0px) + 12px)
+      calc(env(safe-area-inset-right, 0px) + 12px)
+      calc(env(safe-area-inset-bottom, 0px) + 12px)
+      calc(env(safe-area-inset-left, 0px) + 12px);
+  }
+
+  .shareSheet.offCal {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .shareSheet__head {
+    padding: 0.6rem 0.9rem 0.5rem;
+  }
+
+  .offCal__body {
+    grid-template-columns: 1.08fr 0.92fr;
+    gap: 0.72rem;
+    padding: 0.68rem 0.9rem 0.8rem;
+  }
+
+  .offCal__calendarPane {
+    gap: 0.42rem;
+  }
+
+  .offCal__cell {
+    height: 26px;
+    font-size: 0.62rem;
+  }
+
+  .offCal__controlsPane {
+    gap: 0.48rem;
+  }
+
+  .offCal__selectedBox {
+    padding: 0.46rem 0.58rem;
   }
 }

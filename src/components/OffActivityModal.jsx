@@ -491,6 +491,7 @@ export default function OffActivityModal({ open, onClose }) {
               <input
                 type="password"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 autoComplete="one-time-code"
                 maxLength={6}
                 value={code}

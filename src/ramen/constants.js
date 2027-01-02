@@ -706,7 +706,10 @@ export function computeRamenFraming(width, height) {
   const safeWidth = Math.max(1, Number(width) || 1)
   const safeHeight = Math.max(1, Number(height) || 1)
   const aspect = safeWidth / safeHeight
-  const isMobile = aspect < 0.78
+  const isPortrait = aspect < 0.78
+  const isLandscapeMobile = !isPortrait && Math.min(safeWidth, safeHeight) <= 500
+  const isMobile = isPortrait
+  const isMobileDevice = isPortrait || isLandscapeMobile
   const waypoints = isMobile ? SPLINE_WAYPOINTS_MOBILE : SPLINE_WAYPOINTS_DESKTOP
 
   const posCurve = new THREE.CatmullRomCurve3(
@@ -727,6 +730,9 @@ export function computeRamenFraming(width, height) {
 
   return {
     isMobile,
+    isPortrait,
+    isLandscapeMobile,
+    isMobileDevice,
     aspect,
     waypoints,
     posCurve,

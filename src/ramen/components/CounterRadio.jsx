@@ -255,7 +255,7 @@ function CounterRadio({
     const outlineHullGeo = createRoundedCabinetGeometry(CABINET_W, CABINET_H, CABINET_D, 0.011, 0.003)
     const frontRimGeo = createFrontBorderRimGeometry(CABINET_W, CABINET_H, 0.0065, 0.006, 0.011)
     const hitProxyGeo = new THREE.BoxGeometry(CABINET_W, CABINET_H, CABINET_D)
-    const nextButtonHitGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.008, 12)
+    const nextButtonHitGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.008, 12)
     const dialScaleTex = createDialScaleTexture()
 
     const radioMetalParts = [
@@ -567,6 +567,7 @@ function CounterRadio({
   })
 
   const handlePointerOver = (e) => {
+    if (e.pointerType === 'touch') return
     if (!interactive) return
     if (e.object?.uuid) {
       hoveredObjectsRef.current.add(e.object.uuid)
@@ -576,6 +577,7 @@ function CounterRadio({
   }
 
   const handlePointerOut = (e) => {
+    if (e.pointerType === 'touch') return
     if (e?.object?.uuid) {
       hoveredObjectsRef.current.delete(e.object.uuid)
     }

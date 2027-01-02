@@ -118,6 +118,21 @@ const NO_RAYCAST = () => null
 
 const MERGE_MAT4 = new THREE.Matrix4()
 const MERGE_CHILD_MAT4 = new THREE.Matrix4()
+const LANTERN_PIVOT_MAT = new THREE.Matrix4()
+const LANTERN_BODY_LOCAL_MAT = new THREE.Matrix4()
+const LANTERN_BODY_WORLD_MAT = new THREE.Matrix4()
+const LANTERN_SUB_MAT = new THREE.Matrix4()
+const LANTERN_FINAL_MAT = new THREE.Matrix4()
+const LANTERN_EULER = new THREE.Euler()
+const LANTERN_QUAT = new THREE.Quaternion()
+const LANTERN_POS = new THREE.Vector3()
+const LANTERN_UNIT_SCALE = new THREE.Vector3(1, 1, 1)
+const CHOCHIN_BODY_ROT_MAT = new THREE.Matrix4().makeRotationY(-Math.PI / 2)
+const CHOCHIN_HALO_LOCAL_MAT = new THREE.Matrix4().compose(
+  new THREE.Vector3(-0.08, 0, 0.09),
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.65, 0)),
+  new THREE.Vector3(1, 1, 1)
+)
 const MERGE_POS = new THREE.Vector3()
 const MERGE_EULER = new THREE.Euler()
 const MERGE_QUAT = new THREE.Quaternion()
@@ -551,7 +566,7 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
   const camera = useThree((s) => s.camera)
   const scene = useThree((s) => s.scene)
   const initResolutionRef = useRef(Math.max(64, Number(resolution) || 160))
-  const initBlurRef = useRef(Array.isArray(blur) ? [blur[0] || 64, blur[1] || 16] : [64, 16])
+  const initBlurRef = useRef(Array.isArray(blur) ? [blur[0] ?? 64, blur[1] ?? 16] : [64, 16])
   const materialRef = useRef(null)
   useImperativeHandle(ref, () => materialRef.current, [])
 
@@ -643,41 +658,51 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
     virtualCamera,
   ])
 
-  const [fbo1, fbo2, fboFast, blurpass, reflectorProps] = useMemo(() => {
+  const [fbo1, fbo2, fboFast, blurpass, supportsHalfFloat, reflectorProps] = useMemo(() => {
     const res = initResolutionRef.current
     const fastRes = Math.max(64, Math.floor(res / 2))
     const blurW = initBlurRef.current[0]
     const blurH = initBlurRef.current[1]
+    const rawGl = typeof gl?.getContext === 'function' ? gl.getContext() : null
+    const hasHalfFloat = !rawGl
+      ? true
+      : Boolean(
+          rawGl.getExtension('EXT_color_buffer_float') ||
+            rawGl.getExtension('EXT_color_buffer_half_float')
+        )
     const parameters = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      type: THREE.HalfFloatType,
+      type: hasHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
     }
     const rt1 = new THREE.WebGLRenderTarget(res, res, parameters)
     rt1.depthBuffer = true
     rt1.depthTexture = new THREE.DepthTexture(res, res)
     rt1.depthTexture.format = THREE.DepthFormat
     rt1.depthTexture.type = THREE.UnsignedShortType
-    const rt2 = new THREE.WebGLRenderTarget(res, res, parameters)
+    const needsBlurAlloc = hasHalfFloat && (blurW > 0 || blurH > 0)
+    const rt2 = needsBlurAlloc ? new THREE.WebGLRenderTarget(res, res, parameters) : null
     const rtFast = new THREE.WebGLRenderTarget(fastRes, fastRes, parameters)
     rtFast.depthBuffer = true
-    const pass = new BlurPass({
-      gl,
-      resolution: res,
-      width: blurW,
-      height: blurH,
-      minDepthThreshold,
-      maxDepthThreshold,
-      depthScale,
-      depthToBlurRatioBias,
-    })
+    const pass = needsBlurAlloc
+      ? new BlurPass({
+          gl,
+          resolution: res,
+          width: blurW,
+          height: blurH,
+          minDepthThreshold,
+          maxDepthThreshold,
+          depthScale,
+          depthToBlurRatioBias,
+        })
+      : null
     const nextProps = {
       mirror,
       textureMatrix,
       mixBlur,
       tDiffuse: rt1.texture,
       tDepth: rt1.depthTexture,
-      tDiffuseBlur: rt2.texture,
+      tDiffuseBlur: rt2 ? rt2.texture : rt1.texture,
       hasBlur: true,
       mixStrength,
       minDepthThreshold,
@@ -691,7 +716,7 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
       'defines-USE_DEPTH': depthScale > 0 ? '' : undefined,
       'defines-USE_DISTORTION': distortionMap ? '' : undefined,
     }
-    return [rt1, rt2, rtFast, pass, nextProps]
+    return [rt1, rt2, rtFast, pass, hasHalfFloat, nextProps]
   }, [
     gl,
     textureMatrix,
@@ -711,12 +736,12 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
     return () => {
       fbo1.depthTexture?.dispose()
       fbo1.dispose()
-      fbo2.dispose()
+      fbo2?.dispose()
       fboFast.dispose()
-      blurpass.renderTargetA?.dispose()
-      blurpass.renderTargetB?.dispose()
-      blurpass.convolutionMaterial?.dispose()
-      blurpass.screen?.geometry?.dispose()
+      blurpass?.renderTargetA?.dispose()
+      blurpass?.renderTargetB?.dispose()
+      blurpass?.convolutionMaterial?.dispose()
+      blurpass?.screen?.geometry?.dispose()
     }
   }, [fbo1, fbo2, fboFast, blurpass])
 
@@ -726,6 +751,11 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
     if (!reflectorActiveRef?.current || !parent || !parent.visible) return
 
     const useFast = Boolean(perfDegraded || fastPanningRef?.current)
+    const liveBlurW = Array.isArray(blur) ? Number(blur[0]) || 0 : 0
+    const liveBlurH = Array.isArray(blur) ? Number(blur[1]) || 0 : 0
+    const shouldBlur = Boolean(
+      blurpass && fbo2 && supportsHalfFloat && (liveBlurW > 0 || liveBlurH > 0)
+    )
 
     parent.visible = false
     const currentXrEnabled = gl.xr.enabled
@@ -745,9 +775,14 @@ const GatedMeshReflectorMaterial = forwardRef(function GatedMeshReflectorMateria
       gl.state.buffers.depth.setMask(true)
       if (!gl.autoClear) gl.clear()
       gl.render(scene, virtualCamera)
-      blurpass.render(gl, fbo1, fbo2)
-      mat.tDiffuse = fbo1.texture
-      mat.tDiffuseBlur = fbo2.texture
+      if (shouldBlur) {
+        blurpass.render(gl, fbo1, fbo2)
+        mat.tDiffuse = fbo1.texture
+        mat.tDiffuseBlur = fbo2.texture
+      } else {
+        mat.tDiffuse = fbo1.texture
+        mat.tDiffuseBlur = fbo1.texture
+      }
     }
     gl.xr.enabled = currentXrEnabled
     gl.shadowMap.autoUpdate = currentShadowAutoUpdate
@@ -834,7 +869,10 @@ const RamenInterior = memo(function RamenInterior({
       }
     }
   }, [])
-  const lanternRefs = useRef([])
+  const lanternAnglesRef = useRef(LANTERNS.map(() => ({ rx: 0, rz: 0 })))
+  const chochinHardwareInstRef = useRef(null)
+  const chochinBodiesInstRef = useRef(null)
+  const chochinHalosInstRef = useRef(null)
   const flameRingMatRef = useRef(null)
   const flameEmberMatRef = useRef(null)
 
@@ -846,7 +884,6 @@ const RamenInterior = memo(function RamenInterior({
   const shelfChopsticksRef = useRef(null)
   const sakeDisplayBottlesRef = useRef(null)
   const sakeDisplayTokkuriRef = useRef(null)
-  const fairyBulbsRef = useRef(null)
   const stoolFramesRef = useRef(null)
   const stoolCushionsRef = useRef(null)
   const bowlsRef = useRef(null)
@@ -1708,12 +1745,19 @@ const RamenInterior = memo(function RamenInterior({
     }
     const steelMergedGeo = mergeTransformedGeometries(steelEntries, true)
 
-    // 9. metalMat static (castIron brackets/grates + fairy wires + pendant cords + stove front recess) -> 1 geometry
+    // 9. metalMat static (castIron brackets/grates + fairy wires + pendant & lantern cords + stove front recess) -> 1 geometry
     const pendantCordEntries = PENDANT_LAMPS.map((lamp) => {
       const cordLen = 2.578 - (lamp.y + 0.064)
       return {
         geo: new THREE.CylinderGeometry(0.0035, 0.0035, cordLen, 8),
         pos: [lamp.x, lamp.y + 0.064 + cordLen * 0.5, lamp.z],
+      }
+    })
+    const lanternCordEntries = LANTERNS.map((lantern) => {
+      const cordLen = 2.578 - (lantern.y + 0.145)
+      return {
+        geo: new THREE.CylinderGeometry(0.004, 0.004, cordLen, 8),
+        pos: [lantern.x, 2.578 - cordLen * 0.5, lantern.z],
       }
     })
     const metalStaticGeo = mergeTransformedGeometries(
@@ -1724,11 +1768,12 @@ const RamenInterior = memo(function RamenInterior({
         { geo: fairyWireRightAftGeo },
         { geo: new THREE.BoxGeometry(0.014, 0.1, 1.32), pos: [0.878, 0.76, -2.6] },
         ...pendantCordEntries,
+        ...lanternCordEntries,
       ],
       true
     )
 
-    // 10. Merged Pendant brass canopies + pantry brass pull + shades -> 1 draw, and all warm emissive diffusers -> 1 draw
+    // 10. Merged Pendant brass canopies + pantry brass pull + shades -> 1 draw, and all warm emissive diffusers + fairy bulbs -> 1 draw
     const baseCanopyGeo = new THREE.CylinderGeometry(0.036, 0.042, 0.016, 16)
     const baseBulbGeo = new THREE.SphereGeometry(0.026, 12, 10)
     const pendantBrassGeo = mergeTransformedGeometries(
@@ -1742,6 +1787,12 @@ const RamenInterior = memo(function RamenInterior({
     const emissiveDiffusersGeo = mergeTransformedGeometries(
       [
         ...PENDANT_LAMPS.map((lamp) => ({ geo: baseBulbGeo, pos: [lamp.x, lamp.y - 0.008, lamp.z], color: '#FFE6BF' })),
+        ...FAIRY_BULB_COORDS.map(([bx, by, bz]) => ({
+          geo: fairyBulbGeo,
+          pos: [bx, by, bz],
+          scale: [1, 1.2, 1],
+          color: '#FFF1D4',
+        })),
         { geo: new THREE.BoxGeometry(0.022, 0.008, 0.68), pos: [-1.12, 1.466, -3.3], color: '#FFE8C2' },
         { geo: new THREE.BoxGeometry(0.14, 0.01, 1.45), pos: [0.98, 1.738, -2.525], color: '#FFE2B8' },
         { geo: new THREE.PlaneGeometry(0.56, 0.62), pos: [-0.22, 1.464, -5.755], color: '#A8743E' },
@@ -1824,40 +1875,49 @@ const RamenInterior = memo(function RamenInterior({
       true
     )
 
-    // 14. Chochin lantern hardware + 14 bamboo ribs merged per lantern (8 -> 2 draws)
+    // 14. Chochin lantern hardware (caps + 14 bamboo ribs), body & halo instanced across both lanterns (6 -> 3 draws)
     const lanternTopCapGeo = new THREE.CylinderGeometry(0.046, 0.056, 0.022, 20)
     const lanternBotCapGeo = new THREE.CylinderGeometry(0.056, 0.044, 0.022, 20)
-    const lanternHardwareGeos = LANTERNS.map((lantern, idx) => {
-      const cordLen = 2.578 - (lantern.y + 0.155)
-      const localY = lantern.y - 2.578
-      const isLast = idx === LANTERNS.length - 1
-      const cordGeo = new THREE.CylinderGeometry(0.004, 0.004, cordLen, 8)
-      const entries = [
-        { geo: cordGeo, pos: [0, -cordLen / 2, 0] },
-        { geo: lanternTopCapGeo, pos: [0, localY + 0.155, 0] },
-        { geo: lanternBotCapGeo, pos: [0, localY - 0.155, 0] },
-      ]
-      const ribCount = 14
-      for (let ri = 0; ri < ribCount; ri += 1) {
-        const t = (ri + 0.5) / ribCount
-        const y = localY + (t - 0.5) * 0.3
-        const profile = Math.sin(t * Math.PI)
-        const rib = 1 + 0.045 * Math.sin(t * Math.PI * 14)
-        const r = Math.max(0.046, 0.134 * Math.pow(profile, 0.42) * rib) + 0.0012
-        entries.push({
-          geo: ribGeo,
-          pos: [0, y, 0],
-          rot: [Math.PI / 2, 0, 0],
-          scale: [r, r, 0.11],
-        })
-      }
-      const merged = mergeTransformedGeometries(entries, false)
-      cordGeo.dispose()
-      if (isLast) {
-        lanternTopCapGeo.dispose()
-        lanternBotCapGeo.dispose()
-      }
-      return merged
+    const lanternHardwareEntries = [
+      { geo: lanternTopCapGeo, pos: [0, 0.155, 0] },
+      { geo: lanternBotCapGeo, pos: [0, -0.155, 0] },
+    ]
+    const ribCount = 14
+    for (let ri = 0; ri < ribCount; ri += 1) {
+      const t = (ri + 0.5) / ribCount
+      const y = (t - 0.5) * 0.3
+      const profile = Math.sin(t * Math.PI)
+      const rib = 1 + 0.045 * Math.sin(t * Math.PI * 14)
+      const r = Math.max(0.046, 0.134 * Math.pow(profile, 0.42) * rib) + 0.0012
+      lanternHardwareEntries.push({
+        geo: ribGeo,
+        pos: [0, y, 0],
+        rot: [Math.PI / 2, 0, 0],
+        scale: [r, r, 0.11],
+      })
+    }
+    const lanternBodyHardwareGeo = mergeTransformedGeometries(lanternHardwareEntries, false)
+    lanternTopCapGeo.dispose()
+    lanternBotCapGeo.dispose()
+
+    const chochinHaloGeo = new THREE.PlaneGeometry(0.42, 0.46)
+    const chochinBodyMat = new THREE.MeshStandardMaterial({
+      map: textures?.chochin?.map || null,
+      emissiveMap: textures?.chochin?.emissiveMap || null,
+      bumpMap: textures?.chochin?.bumpMap || null,
+      bumpScale: 0.01,
+      emissive: '#ffd6c4',
+      emissiveIntensity: 2.05,
+      roughness: 0.55,
+      toneMapped: false,
+    })
+    const chochinHaloMat = new THREE.MeshBasicMaterial({
+      map: textures?.glowHalo || null,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: true,
     })
 
     // 15. Counter small props & bowl matte toppings merged (4 -> 1 draw)
@@ -2117,7 +2177,8 @@ const RamenInterior = memo(function RamenInterior({
       kifudaHitGeo,
       bowlHitGeo,
       darumaHitGeo,
-      ...lanternHardwareGeos
+      lanternBodyHardwareGeo,
+      chochinHaloGeo
     )
 
     createdMat.push(
@@ -2164,7 +2225,9 @@ const RamenInterior = memo(function RamenInterior({
       floorSpillMat,
       contactShadowStoolMat,
       contactShadowBowlMat,
-      hitProxyMat
+      hitProxyMat,
+      chochinBodyMat,
+      chochinHaloMat
     )
 
     return {
@@ -2174,6 +2237,10 @@ const RamenInterior = memo(function RamenInterior({
       bowlGeo,
       cushionGeo,
       chochinGeo,
+      chochinHaloGeo,
+      lanternBodyHardwareGeo,
+      chochinBodyMat,
+      chochinHaloMat,
       noodleGeo,
       unitBoxGeo,
       unitCylGeo,
@@ -2212,7 +2279,6 @@ const RamenInterior = memo(function RamenInterior({
       kifudaHitGeo,
       bowlHitGeo,
       darumaHitGeo,
-      lanternHardwareGeos,
       floorMap,
       floorBump,
       floorRoughness,
@@ -2435,17 +2501,25 @@ const RamenInterior = memo(function RamenInterior({
       if (tokkuriMesh.instanceColor) tokkuriMesh.instanceColor.needsUpdate = true
     }
 
-    // Fairy string light warm bulbs along upper left & right eaves
-    const bulbsMesh = fairyBulbsRef.current
-    if (bulbsMesh) {
-      FAIRY_BULB_COORDS.forEach(([bx, by, bz], i) => {
-        SCRATCH_OBJ.position.set(bx, by, bz)
-        SCRATCH_OBJ.rotation.set(0, 0, 0)
-        SCRATCH_OBJ.scale.set(1, 1.2, 1)
-        SCRATCH_OBJ.updateMatrix()
-        bulbsMesh.setMatrixAt(i, SCRATCH_OBJ.matrix)
-      })
-      bulbsMesh.instanceMatrix.needsUpdate = true
+    // Initialize 2 instanced swaying Chochin lanterns at neutral rest pose
+    const hwInst = chochinHardwareInstRef.current
+    const bodyInst = chochinBodiesInstRef.current
+    const haloInst = chochinHalosInstRef.current
+    if (hwInst && bodyInst && haloInst) {
+      for (let i = 0; i < LANTERNS.length; i += 1) {
+        const l = LANTERNS[i]
+        LANTERN_POS.set(l.x, l.y, l.z)
+        LANTERN_QUAT.identity()
+        LANTERN_BODY_WORLD_MAT.compose(LANTERN_POS, LANTERN_QUAT, LANTERN_UNIT_SCALE)
+        hwInst.setMatrixAt(i, LANTERN_BODY_WORLD_MAT)
+        LANTERN_FINAL_MAT.multiplyMatrices(LANTERN_BODY_WORLD_MAT, CHOCHIN_BODY_ROT_MAT)
+        bodyInst.setMatrixAt(i, LANTERN_FINAL_MAT)
+        LANTERN_FINAL_MAT.multiplyMatrices(LANTERN_BODY_WORLD_MAT, CHOCHIN_HALO_LOCAL_MAT)
+        haloInst.setMatrixAt(i, LANTERN_FINAL_MAT)
+      }
+      hwInst.instanceMatrix.needsUpdate = true
+      bodyInst.instanceMatrix.needsUpdate = true
+      haloInst.instanceMatrix.needsUpdate = true
     }
 
     // 3 CounterStools (frames + cushions instanced)
@@ -2480,12 +2554,10 @@ const RamenInterior = memo(function RamenInterior({
       bMesh.instanceMatrix.needsUpdate = true
     }
 
-    // Freeze static interior transforms (call updateMatrix() BEFORE matrixAutoUpdate = false; NEVER freeze lanternRefs)
+    // Freeze static interior transforms (instanced lantern matrices update via instanceMatrix)
     const root = interiorRootRef.current
     if (root) {
-      const animatedNodes = new Set(lanternRefs.current.filter(Boolean))
       root.traverse((obj) => {
-        if (animatedNodes.has(obj)) return
         obj.updateMatrix()
         obj.matrixAutoUpdate = false
       })
@@ -2502,19 +2574,48 @@ const RamenInterior = memo(function RamenInterior({
 
     const dt = Math.min(delta, 0.05)
     const elapsed = state.clock.elapsedTime
-    for (let i = 0; i < LANTERNS.length; i += 1) {
-      const node = lanternRefs.current[i]
-      if (!node) continue
-      if (reducedMotion) {
-        node.rotation.z = 0
-        node.rotation.x = 0
-      } else {
-        const phase = LANTERNS[i].phase
-        const targetZ = Math.sin(elapsed * 1.15 + phase) * 0.032
-        const targetX = Math.cos(elapsed * 0.85 + phase) * 0.018
-        const blend = 1 - Math.exp(-6 * dt)
-        node.rotation.z += (targetZ - node.rotation.z) * blend
-        node.rotation.x += (targetX - node.rotation.x) * blend
+    const hwInst = chochinHardwareInstRef.current
+    const bodyInst = chochinBodiesInstRef.current
+    const haloInst = chochinHalosInstRef.current
+    const angles = lanternAnglesRef.current
+    if (hwInst && bodyInst && haloInst) {
+      let dirty = false
+      const blend = 1 - Math.exp(-6 * dt)
+      for (let i = 0; i < LANTERNS.length; i += 1) {
+        const l = LANTERNS[i]
+        const st = angles[i]
+        if (reducedMotion) {
+          if (st.rx !== 0 || st.rz !== 0) {
+            st.rx = 0
+            st.rz = 0
+            dirty = true
+          }
+        } else {
+          const targetZ = Math.sin(elapsed * 1.15 + l.phase) * 0.032
+          const targetX = Math.cos(elapsed * 0.85 + l.phase) * 0.018
+          st.rz += (targetZ - st.rz) * blend
+          st.rx += (targetX - st.rx) * blend
+          dirty = true
+        }
+        if (dirty) {
+          LANTERN_POS.set(l.x, 2.578, l.z)
+          LANTERN_EULER.set(st.rx, 0, st.rz, 'XYZ')
+          LANTERN_QUAT.setFromEuler(LANTERN_EULER)
+          LANTERN_PIVOT_MAT.compose(LANTERN_POS, LANTERN_QUAT, LANTERN_UNIT_SCALE)
+          LANTERN_BODY_LOCAL_MAT.makeTranslation(0, l.y - 2.578, 0)
+          LANTERN_BODY_WORLD_MAT.multiplyMatrices(LANTERN_PIVOT_MAT, LANTERN_BODY_LOCAL_MAT)
+
+          hwInst.setMatrixAt(i, LANTERN_BODY_WORLD_MAT)
+          LANTERN_SUB_MAT.multiplyMatrices(LANTERN_BODY_WORLD_MAT, CHOCHIN_BODY_ROT_MAT)
+          bodyInst.setMatrixAt(i, LANTERN_SUB_MAT)
+          LANTERN_FINAL_MAT.multiplyMatrices(LANTERN_BODY_WORLD_MAT, CHOCHIN_HALO_LOCAL_MAT)
+          haloInst.setMatrixAt(i, LANTERN_FINAL_MAT)
+        }
+      }
+      if (dirty) {
+        hwInst.instanceMatrix.needsUpdate = true
+        bodyInst.instanceMatrix.needsUpdate = true
+        haloInst.instanceMatrix.needsUpdate = true
       }
     }
 
@@ -2539,7 +2640,7 @@ const RamenInterior = memo(function RamenInterior({
           fastPanningRef={fastPanningRef}
           perfDegraded={perfDegraded}
           resolution={quality?.reflectorResolution ?? 160}
-          blur={[64, 16]}
+          blur={quality?.reflectorBlur ?? [64, 16]}
           mixBlur={0.92}
           mixStrength={0.68}
           mixContrast={1.1}
@@ -2659,25 +2760,22 @@ const RamenInterior = memo(function RamenInterior({
             onInspectTooltip?.(DARUMA_TOOLTIPS[nextStage])
           }}
           onPointerOver={(e) => {
+            if (e.pointerType === 'touch') return
             if (!canInspectObjects) return
             e.stopPropagation()
             hoveredDarumaRef.current = true
             reportHover('daruma', true)
           }}
-          onPointerOut={() => {
+          onPointerOut={(e) => {
+            if (e.pointerType === 'touch') return
             hoveredDarumaRef.current = false
             reportHover('daruma', false)
           }}
         />
       </group>
 
-      {/* Hanging String Fairy Lights, Merged Brass Pendants & All Warm Emissive Diffusers (5 -> 3 draws) */}
+      {/* Hanging String Fairy Lights (merged into emissiveDiffusersGeo), Merged Brass Pendants & All Warm Emissive Diffusers (5 -> 2 draws) */}
       <group name="FairyLightsAndPendants">
-        <instancedMesh
-          ref={fairyBulbsRef}
-          args={[assets.fairyBulbGeo, assets.fairyBulbMat, FAIRY_BULB_COORDS.length]}
-          frustumCulled={false}
-        />
         <mesh geometry={assets.pendantBrassGeo} material={assets.spunBrassMat} />
         <mesh geometry={assets.emissiveDiffusersGeo} material={assets.emissiveDiffusersMat} />
       </group>
@@ -2740,12 +2838,14 @@ const RamenInterior = memo(function RamenInterior({
             })
           }}
           onPointerOver={(e) => {
+            if (e.pointerType === 'touch') return
             if (!canInspectObjects) return
             e.stopPropagation()
             hoveredBowlsRef.current.add(idx)
             reportHover('bowls', true)
           }}
-          onPointerOut={() => {
+          onPointerOut={(e) => {
+            if (e.pointerType === 'touch') return
             hoveredBowlsRef.current.delete(idx)
             reportHover('bowls', canInspectObjects && hoveredBowlsRef.current.size > 0)
           }}
@@ -2776,57 +2876,37 @@ const RamenInterior = memo(function RamenInterior({
             onOpenMenuSection?.(item.spreadIndex, item.sectionId)
           }}
           onPointerOver={(e) => {
+            if (e.pointerType === 'touch') return
             if (!canInspectObjects) return
             e.stopPropagation()
             hoveredKifudaRef.current.add(item.id)
             reportHover('kifuda', true)
           }}
-          onPointerOut={() => {
+          onPointerOut={(e) => {
+            if (e.pointerType === 'touch') return
             hoveredKifudaRef.current.delete(item.id)
             reportHover('kifuda', canInspectObjects && hoveredKifudaRef.current.size > 0)
           }}
         />
       ))}
 
-      {/* 2 Glowing Ribbed Red Chochin Paper Lanterns (cord + caps + 14 ribs merged into 1 draw per lantern) */}
-      {LANTERNS.map((lantern, idx) => (
-        <group
-          key={lantern.id}
-          position={[lantern.x, 2.578, lantern.z]}
-          ref={(el) => {
-            lanternRefs.current[idx] = el
-          }}
-        >
-          <mesh geometry={assets.lanternHardwareGeos[idx]} material={assets.metalMat} />
-          <group position={[0, lantern.y - 2.578, 0]}>
-            {/* Ribbed elliptical red paper body (vivid red without blowing out) */}
-            <mesh geometry={assets.chochinGeo} rotation={[0, -Math.PI / 2, 0]}>
-              <meshStandardMaterial
-                map={textures?.chochin?.map}
-                emissiveMap={textures?.chochin?.emissiveMap}
-                bumpMap={textures?.chochin?.bumpMap}
-                bumpScale={0.01}
-                emissive="#ffd6c4"
-                emissiveIntensity={2.05}
-                roughness={0.55}
-                toneMapped={false}
-              />
-            </mesh>
-            {/* Subtle warm additive glow halo (raycast null so clicks pass through) */}
-            <mesh position={[-0.08, 0, 0.09]} rotation={[0, -0.65, 0]} raycast={NO_RAYCAST}>
-              <planeGeometry args={[0.42, 0.46]} />
-              <meshBasicMaterial
-                map={textures?.glowHalo}
-                transparent
-                opacity={0.24}
-                blending={THREE.AdditiveBlending}
-                depthWrite={false}
-                toneMapped={true}
-              />
-            </mesh>
-          </group>
-        </group>
-      ))}
+      {/* 2 Glowing Ribbed Red Chochin Paper Lanterns (instanced hardware, bodies & glow halos: 6 -> 3 draws) */}
+      <instancedMesh
+        ref={chochinHardwareInstRef}
+        args={[assets.lanternBodyHardwareGeo, assets.metalMat, LANTERNS.length]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={chochinBodiesInstRef}
+        args={[assets.chochinGeo, assets.chochinBodyMat, LANTERNS.length]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={chochinHalosInstRef}
+        args={[assets.chochinHaloGeo, assets.chochinHaloMat, LANTERNS.length]}
+        frustumCulled={false}
+        raycast={NO_RAYCAST}
+      />
 
       {/* Open Kitchen: Merged Stove, Hood, Chimney & Pot Soot Skirts (4 -> 1 draw) + Merged Burner Flames (2 -> 1 draw) */}
       <group name="OpenKitchen">

@@ -354,13 +354,15 @@ const Companions = memo(function Companions({
   }, [])
 
   const handleCompanionOver = (key) => (e) => {
+    if (e.pointerType === 'touch') return
     if (!canInspectObjects) return
     e.stopPropagation()
     hoveredKeysRef.current.add(key)
     syncHoverReport(true)
   }
 
-  const handleCompanionOut = (key) => () => {
+  const handleCompanionOut = (key) => (e) => {
+    if (e.pointerType === 'touch') return
     hoveredKeysRef.current.delete(key)
     syncHoverReport(canInspectObjects && hoveredKeysRef.current.size > 0)
   }

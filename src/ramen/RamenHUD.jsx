@@ -286,9 +286,11 @@ export default memo(function RamenHUD({
   }, [mixerOpen, soundEnabled, onUnlockAudio])
 
   const handleSoundPillClick = useCallback(() => {
-    onUnlockAudio?.()
+    if (!soundEnabled) {
+      onUnlockAudio?.()
+    }
     onToggleSound?.()
-  }, [onUnlockAudio, onToggleSound])
+  }, [soundEnabled, onUnlockAudio, onToggleSound])
 
   const handleSliderInput = useCallback(
     (channel, rawPercent) => {
@@ -539,7 +541,7 @@ export default memo(function RamenHUD({
         )}
       </header>
 
-      {isShelfReady && canInspectMenu && !menuOpen && !paintingActive && (
+      {isShelfReady && canInspectMenu && !menuOpen && !paintingActive && !mixerOpen && (
         <button
           ref={menuPromptRef}
           type="button"

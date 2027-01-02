@@ -479,6 +479,7 @@ function CounterMenu({
   }
 
   const handlePointerOver = (e) => {
+    if (e.pointerType === 'touch') return
     if (!canInspectMenu || effectivePhase !== 'closed') return
     if (e.object?.uuid) {
       hoveredObjectsRef.current.add(e.object.uuid)
@@ -488,6 +489,7 @@ function CounterMenu({
   }
 
   const handlePointerOut = (e) => {
+    if (e.pointerType === 'touch') return
     if (e?.object?.uuid) {
       hoveredObjectsRef.current.delete(e.object.uuid)
     }

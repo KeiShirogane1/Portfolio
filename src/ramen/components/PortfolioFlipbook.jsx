@@ -703,7 +703,13 @@ export default memo(function PortfolioFlipbook({
     : spreadIndex
 
   const handleTouchStart = (e) => {
-    if (e.touches.length !== 1) return
+    if (
+      e.touches.length !== 1 ||
+      (e.target instanceof Element && e.target.closest('.oshinagaki__contribGraph'))
+    ) {
+      touchStartRef.current = null
+      return
+    }
     touchStartRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
@@ -714,6 +720,7 @@ export default memo(function PortfolioFlipbook({
     const start = touchStartRef.current
     touchStartRef.current = null
     if (!start || e.changedTouches.length === 0) return
+    if (e.target instanceof Element && e.target.closest('.oshinagaki__contribGraph')) return
 
     const dx = e.changedTouches[0].clientX - start.x
     const dy = e.changedTouches[0].clientY - start.y
@@ -779,6 +786,9 @@ export default memo(function PortfolioFlipbook({
                     <span className="oshinagaki__portraitWash" aria-hidden="true" />
                     <span className="oshinagaki__portraitTooltip" role="tooltip">
                       Click to view original image
+                    </span>
+                    <span className="oshinagaki__portraitTouchCue" aria-hidden="true">
+                      Tap photo
                     </span>
                   </span>
                 </button>

@@ -290,6 +290,7 @@ export function createRamenAudio() {
   let unlockRaceResolve = null
   let unlockPromise = null
   let gestureAttached = false
+  let foregroundAttached = false
   let musicGeneration = 0
   let currentMusicNode = null
   let currentMusicFade = null
@@ -304,7 +305,7 @@ export function createRamenAudio() {
   let prewarmTimer = 0
   let prewarmIdleId = 0
 
-  const GESTURE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+  const GESTURE_EVENTS = ['pointerdown', 'touchend', 'click', 'keydown', 'wheel', 'touchstart']
   const GESTURE_LISTENER_OPTIONS = { passive: true, capture: true }
 
   const sfxPromises = new Map()
@@ -437,7 +438,13 @@ export function createRamenAudio() {
   function initGraph() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext
     if (!AudioCtx) return null
-    ctx = new AudioCtx()
+    try {
+      ctx = new AudioCtx()
+    } catch {
+      ctx = null
+      return null
+    }
+    ctx.addEventListener?.('statechange', onCtxStateChange)
 
     masterGain = ctx.createGain()
     masterGain.gain.value = 0.0001
@@ -870,10 +877,94 @@ export function createRamenAudio() {
     }
   }
 
+  function cleanupForegroundRecovery() {
+    if (!foregroundAttached) return
+    foregroundAttached = false
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onForegroundResume)
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pageshow', onForegroundResume)
+    }
+  }
+
+  function attachForegroundRecovery() {
+    if (foregroundAttached || disposed) return
+    foregroundAttached = true
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onForegroundResume)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pageshow', onForegroundResume)
+    }
+  }
+
+  function onForegroundResume() {
+    if (disposed || !enabled || !ctx) return
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      ctx.resume().catch(() => {})
+    }
+  }
+
+  function onCtxStateChange() {
+    if (disposed || !ctx) return
+    if (ctx.state === 'running') {
+      if (!enabled) {
+        ctx.suspend().catch(() => {})
+        return
+      }
+      if (!isActivated) {
+        activateAudio()
+      }
+      return
+    }
+    if (
+      enabled &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      (ctx.state === 'suspended' || ctx.state === 'interrupted')
+    ) {
+      ctx.resume().catch(() => {})
+    }
+  }
+
+  function activateAudio() {
+    if (disposed || !enabled || !ctx || ctx.state !== 'running') return
+    cleanupGestureUnlock()
+
+    if (!isActivated) {
+      isActivated = true
+      introMusicScale = getIntroMusicScale(introAudioMode)
+      if (ambienceMuffleFilter) {
+        ambienceMuffleFilter.frequency.setValueAtTime(
+          getIntroFilterTargetHz(introAudioMode),
+          ctx.currentTime
+        )
+      }
+      rampGain(masterGain, getMasterTargetGain(), 0.35)
+      rampGain(cookingGain, COOKING_BUS_CEILING * volumes.cooking, 0.05)
+      rampGain(ambienceBusGain, AMBIENCE_BUS_CEILING * volumes.ambience, 0.05)
+      rampGain(companionsGain, COMPANIONS_BUS_CEILING * volumes.companions, 0.05)
+
+      prewarmAudio()
+      ensureAmbientLoops()
+      updateEnvironmentGains(0.25)
+
+      if (radioPlaying) {
+        startTrackPlayback(trackIndex, 0.25)
+      } else if (musicGain) {
+        rampGain(musicGain, 0.0001, 0.02)
+      }
+    }
+
+    notify()
+  }
+
   async function unlockAndEnable() {
     if (disposed || !enabled) return false
     if (unlockPromise) {
-      if (ctx && ctx.state !== 'running') {
+      if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
         ctx.resume().catch(() => {})
       }
       return unlockPromise
@@ -888,62 +979,59 @@ export function createRamenAudio() {
         const created = initGraph()
         if (!created) return false
       }
+      attachForegroundRecovery()
+      if (ctx.state === 'closed') return false
       if (ctx.state !== 'running') {
         let resumeFailed = false
+        let onState = null
         const resumeAttempt = ctx.resume().catch(() => {
           resumeFailed = true
         })
         await Promise.race([
           resumeAttempt,
           new Promise((resolve) => {
-            unlockRaceResolve = resolve
-            unlockRaceTimer = window.setTimeout(() => {
-              unlockRaceTimer = 0
+            let settled = false
+            const finish = () => {
+              if (settled) return
+              settled = true
+              if (unlockRaceTimer) {
+                window.clearTimeout(unlockRaceTimer)
+                unlockRaceTimer = 0
+              }
+              if (onState) {
+                ctx?.removeEventListener?.('statechange', onState)
+                onState = null
+              }
               unlockRaceResolve = null
               resolve()
-            }, 50)
+            }
+            onState = () => {
+              if (ctx && ctx.state === 'running') {
+                finish()
+              }
+            }
+            unlockRaceResolve = finish
+            ctx?.addEventListener?.('statechange', onState)
+            unlockRaceTimer = window.setTimeout(finish, 350)
           }),
         ])
+        if (onState) {
+          ctx?.removeEventListener?.('statechange', onState)
+          onState = null
+        }
         if (unlockRaceTimer) {
           window.clearTimeout(unlockRaceTimer)
           unlockRaceTimer = 0
         }
         unlockRaceResolve = null
-        if (resumeFailed) return false
+        if (resumeFailed && ctx.state !== 'running') return false
       }
 
       if (disposed || !enabled || ctx.state !== 'running') {
         return false
       }
 
-      cleanupGestureUnlock()
-
-      if (!isActivated) {
-        isActivated = true
-        introMusicScale = getIntroMusicScale(introAudioMode)
-        if (ambienceMuffleFilter) {
-          ambienceMuffleFilter.frequency.setValueAtTime(
-            getIntroFilterTargetHz(introAudioMode),
-            ctx.currentTime
-          )
-        }
-        rampGain(masterGain, getMasterTargetGain(), 0.35)
-        rampGain(cookingGain, COOKING_BUS_CEILING * volumes.cooking, 0.05)
-        rampGain(ambienceBusGain, AMBIENCE_BUS_CEILING * volumes.ambience, 0.05)
-        rampGain(companionsGain, COMPANIONS_BUS_CEILING * volumes.companions, 0.05)
-
-        prewarmAudio()
-        ensureAmbientLoops()
-        updateEnvironmentGains(0.25)
-
-        if (radioPlaying) {
-          startTrackPlayback(trackIndex, 0.25)
-        } else if (musicGain) {
-          rampGain(musicGain, 0.0001, 0.02)
-        }
-      }
-
-      notify()
+      activateAudio()
       return true
     })()
 
@@ -968,9 +1056,12 @@ export function createRamenAudio() {
       const created = initGraph()
       if (!created) return false
     }
+    attachForegroundRecovery()
 
     const resumeAttempt =
-      ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : Promise.resolve()
+      ctx.state === 'suspended' || ctx.state === 'interrupted'
+        ? ctx.resume().catch(() => {})
+        : Promise.resolve()
 
     await Promise.race([
       resumeAttempt,
@@ -1745,6 +1836,7 @@ export function createRamenAudio() {
     enabled = false
     isActivated = false
     cleanupGestureUnlock()
+    cleanupForegroundRecovery()
     musicGeneration += 1
     if (startRaceTimer) {
       window.clearTimeout(startRaceTimer)
@@ -1857,6 +1949,7 @@ export function createRamenAudio() {
     }
 
     if (ctx) {
+      ctx.removeEventListener?.('statechange', onCtxStateChange)
       ctx.close().catch(() => {})
       ctx = null
     }
