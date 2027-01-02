@@ -443,6 +443,21 @@ export default memo(function PortfolioFlipbook({
     }
   }, [isInteractiveOpen])
 
+  // Auto-scroll horizontal Activity Bowl calendar to latest weeks (Dec 2026 & 2027) when Spread 2 opens
+  useEffect(() => {
+    if (!isInteractiveOpen) return undefined
+    const showingActivity = spreadIndex === 1 || flipState?.to === 1
+    if (!showingActivity) return undefined
+    const rafId = window.requestAnimationFrame(() => {
+      const root = overlayRef.current
+      if (!root) return
+      root.querySelectorAll('.oshinagaki__contribGraph').forEach((el) => {
+        el.scrollLeft = el.scrollWidth
+      })
+    })
+    return () => window.cancelAnimationFrame(rafId)
+  }, [isInteractiveOpen, spreadIndex, flipState, contribWindow])
+
   // Pre-decode portrait & project images as soon as menu opens so flips/clicks never flash blank
   useEffect(() => {
     if (!isInteractiveOpen || hasPreloadedImagesRef.current) return undefined

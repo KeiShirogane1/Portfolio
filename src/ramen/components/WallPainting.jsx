@@ -16,6 +16,9 @@ const LIFT_DURATION_SEC = 0.48
 const RETURN_DURATION_SEC = 0.46
 const NO_RAYCAST = () => null
 const GLOW_BASE_COLOR = new THREE.Color('#ffbd63')
+const REST_SURFACE_TINT = new THREE.Color('#ffffff')
+const OPEN_ART_TINT = new THREE.Color('#a49b8c')
+const OPEN_FRAME_TINT = new THREE.Color('#bcb3a6')
 
 const SCRATCH_FWD = new THREE.Vector3()
 const SCRATCH_TARGET_POS = new THREE.Vector3()
@@ -218,10 +221,12 @@ function WallPainting({
 
     const artMat = new THREE.MeshStandardMaterial({
       map: paintingMap,
-      roughness: 0.82,
-      metalness: 0.02,
+      color: '#ffffff',
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.22,
       emissive: '#fff6e6',
-      emissiveIntensity: 0.05,
+      emissiveIntensity: 0.04,
     })
 
     const hitProxyMat = new THREE.MeshBasicMaterial({ visible: false })
@@ -319,13 +324,17 @@ function WallPainting({
       }
     }
 
-    const targetFrameEmissive = highlightNow ? 0.06 : 0
-    if (assets.frameMat.emissiveIntensity !== targetFrameEmissive) {
-      assets.frameMat.emissiveIntensity = targetFrameEmissive
-    }
-    const targetArtEmissive = highlightNow ? 0.09 : 0.05
-    if (assets.artMat.emissiveIntensity !== targetArtEmissive) {
-      assets.artMat.emissiveIntensity = targetArtEmissive
+    const syncSurfaceExposure = (uFactor) => {
+      assets.artMat.color.lerpColors(REST_SURFACE_TINT, OPEN_ART_TINT, uFactor)
+      assets.frameMat.color.lerpColors(REST_SURFACE_TINT, OPEN_FRAME_TINT, uFactor)
+      const targetFrameEmissive = highlightNow ? 0.06 : 0
+      if (assets.frameMat.emissiveIntensity !== targetFrameEmissive) {
+        assets.frameMat.emissiveIntensity = targetFrameEmissive
+      }
+      const targetArtEmissive = highlightNow ? 0.08 : 0.04 * (1 - uFactor)
+      if (Math.abs(assets.artMat.emissiveIntensity - targetArtEmissive) > 1e-4) {
+        assets.artMat.emissiveIntensity = targetArtEmissive
+      }
     }
 
     const group = groupRef.current
@@ -364,6 +373,7 @@ function WallPainting({
           onPaintingReturnComplete?.()
         }
       }
+      syncSurfaceExposure(animProgressRef.current)
       return
     }
 
@@ -372,6 +382,7 @@ function WallPainting({
       completedPhaseRef.current = null
       group.position.copy(restPos)
       group.quaternion.copy(restQuat)
+      syncSurfaceExposure(0)
       return
     }
 
@@ -380,6 +391,7 @@ function WallPainting({
       completedPhaseRef.current = null
       group.position.copy(SCRATCH_TARGET_POS)
       group.quaternion.copy(state.camera.quaternion)
+      syncSurfaceExposure(1)
       return
     }
 
@@ -403,6 +415,7 @@ function WallPainting({
 
     group.position.copy(SCRATCH_POS)
     group.quaternion.slerpQuaternions(restQuat, state.camera.quaternion, e)
+    syncSurfaceExposure(e)
 
     if (paintingPhase === 'lifting' && u >= 1 && completedPhaseRef.current !== 'lifting') {
       completedPhaseRef.current = 'lifting'
